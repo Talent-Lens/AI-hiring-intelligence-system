@@ -95,7 +95,9 @@ def build_insights(
                 "quote": clean_quote(quote),
                 "span": span,
                 "reasoning": reasoning_str,
-                "score": score_contrib
+                "credit": c,
+                "depth": depth,
+                "weight": w
             })
 
     # Deduplicate quotes: if one quote supports multiple competencies, group them as "comp1, comp2"
@@ -106,12 +108,18 @@ def build_insights(
         if q in seen_quotes:
             idx = seen_quotes[q]
             grouped_strengths[idx]["name"] += f", {s['name']}"
-            grouped_strengths[idx]["score"] += s["score"]
+            grouped_strengths[idx]["credit"] = max(grouped_strengths[idx]["credit"], s["credit"])
+            grouped_strengths[idx]["depth"] = max(grouped_strengths[idx]["depth"], s["depth"])
+            grouped_strengths[idx]["weight"] += s["weight"]
         else:
             seen_quotes[q] = len(grouped_strengths)
             grouped_strengths.append(dict(s))
 
-    grouped_strengths.sort(key=lambda x: x["score"], reverse=True)
+    # Top evidence ordered strictly by (credit, depth, effective_weight) descending
+    grouped_strengths.sort(
+        key=lambda x: (x["credit"], x["depth"], x["weight"]),
+        reverse=True
+    )
     selected_strengths = grouped_strengths[:3]
 
     # Collect individual names of selected strengths to ensure concerns set is disjoint
@@ -248,15 +256,18 @@ def build_verdict(
         name = getattr(ev, "name", ev.get("name", "") if isinstance(ev, dict) else "")
         eval_map[name.lower().strip()] = ev
 
-    # Identify not-evidenced stated must-have competencies
+    # Identify stated must-have competencies and whether any are unmet
+    stated_must = [
+        comp.get("name", "")
+        for comp in merged_competencies
+        if comp.get("source") == "stated" and comp.get("importance") == "must"
+    ]
     unmet_must = []
-    for comp in merged_competencies:
-        if comp.get("source") == "stated" and comp.get("importance") == "must":
-            c_name = comp.get("name", "")
-            ev = eval_map.get(c_name.lower().strip())
-            m_level = getattr(ev, "match_level", ev.get("match_level", "not_evidenced") if isinstance(ev, dict) else "not_evidenced")
-            if m_level == "not_evidenced":
-                unmet_must.append(c_name)
+    for c_name in stated_must:
+        ev = eval_map.get(c_name.lower().strip())
+        m_level = getattr(ev, "match_level", ev.get("match_level", "not_evidenced") if isinstance(ev, dict) else "not_evidenced")
+        if m_level == "not_evidenced":
+            unmet_must.append(c_name)
 
     top_skills = [s.competency_name for s in strengths[:2] if s.competency_name]
     tier_label = tier.value.replace("_", " ").title()
@@ -266,11 +277,17 @@ def build_verdict(
     if sen_lower in title_lower:
         level_title = role_title
     else:
-        level_title = f"{seniority}-level {role_title}"
+        level_title = f"{sen_lower}-level {role_title}"
 
     sparse_part = f" (evaluated with inferred {role_title} rubric due to sparse JD)" if jd_sufficiency < 40 else ""
 
-    if unmet_must:
+    if not stated_must:
+        req_part = f"no mandatory requirements are stated; evaluated against an inferred {role_title} rubric"
+        if top_skills:
+            verdict = f"Recommendation is {tier_label} for {level_title} based on evidence in {', '.join(top_skills)}; {req_part}."
+        else:
+            verdict = f"Recommendation is {tier_label} for {level_title} with no qualifying technical competencies evidenced; {req_part}."
+    elif unmet_must:
         if top_skills:
             verdict = f"Recommendation is {tier_label} for {level_title} with evidence in {', '.join(top_skills)}, but lacking evidence for {len(unmet_must)} mandatory requirement(s): {', '.join(unmet_must)}{sparse_part}."
         else:

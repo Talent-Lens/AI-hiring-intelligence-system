@@ -88,6 +88,8 @@ confidence:
     medium: 0.50 # starting value
     low: 0.0 # starting value
   near_miss_margin: 5.0 # starting value
+  unverified_medium_threshold: 0.25 # starting value
+  unverified_low_threshold: 0.50 # starting value
 
 flags:
   unverified_claims_threshold: 2 # starting value

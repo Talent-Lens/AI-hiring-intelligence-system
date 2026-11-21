@@ -40,12 +40,16 @@ def evaluate_confidence(
         if evidenced_comps:
             verified_count = sum(1 for c in evidenced_comps if getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False))
             verification_pass_rate = verified_count / float(len(evidenced_comps))
+            unverified_share = (len(evidenced_comps) - verified_count) / float(len(evidenced_comps))
         else:
             verification_pass_rate = 1.0
+            unverified_share = 0.0
     elif conf_inputs:
         verification_pass_rate = getattr(conf_inputs, "verification_pass_rate", 1.0)
+        unverified_share = 1.0 - verification_pass_rate
     else:
         verification_pass_rate = kwargs.get("verification_pass_rate", 1.0)
+        unverified_share = 1.0 - verification_pass_rate
 
     if conf_inputs:
         legacy_agreement_rate = getattr(conf_inputs, "legacy_agreement_rate", 0.8)
@@ -106,6 +110,14 @@ def evaluate_confidence(
         unknowns = getattr(eligibility, "unknowns", [])
         if unknowns and len(unknowns) == len(items) and len(items) > 0 and label == "high":
             label = "medium"
+
+    # Cap 4: Unverified quotes share caps confidence
+    unverif_med_thresh = float(conf_cfg.get("unverified_medium_threshold", 0.25))
+    unverif_low_thresh = float(conf_cfg.get("unverified_low_threshold", 0.50))
+    if unverified_share >= unverif_low_thresh:
+        label = "low"
+    elif unverified_share >= unverif_med_thresh and label == "high":
+        label = "medium"
 
     # Check review triggers
     flag_ids = [getattr(f, "id", f.get("id", "") if isinstance(f, dict) else "") for f in (flags or [])]

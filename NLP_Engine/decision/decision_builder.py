@@ -1,4 +1,5 @@
 # NLP_Engine/decision/decision_builder.py
+import copy
 from typing import List, Dict, Any, Optional
 from .schemas import (
     CandidateDecision,
@@ -12,6 +13,14 @@ from .eligibility_checker import check_eligibility
 from .confidence import compute_confidence, evaluate_confidence
 from .flags import evaluate_flags
 from .text_builder import build_insights, build_verdict
+
+ALLOWED_VERIFICATION_SOURCES = ("candidate_evaluator", "ingest_verifier", "verified_fixture")
+DOWNGRADE_LADDER = {
+    "strong": "good",
+    "good": "partial",
+    "partial": "not_evidenced",
+    "transferable": "not_evidenced"
+}
 
 
 def build_decision(
@@ -97,7 +106,63 @@ def build_decision(
         )
 
     # Standard LLM Evaluation Mode
-    comp_evals = getattr(candidate_evaluation, "competency_evaluations", []) if hasattr(candidate_evaluation, "competency_evaluations") else (candidate_evaluation.get("competency_evaluations", []) if isinstance(candidate_evaluation, dict) else [])
+    raw_comp_evals = getattr(candidate_evaluation, "competency_evaluations", []) if hasattr(candidate_evaluation, "competency_evaluations") else (candidate_evaluation.get("competency_evaluations", []) if isinstance(candidate_evaluation, dict) else [])
+
+    # Sanitize evaluations under strict quote verification policy
+    comp_evals = []
+    for comp in raw_comp_evals:
+        if hasattr(comp, "model_copy"):
+            c = comp.model_copy(deep=True)
+        elif isinstance(comp, dict):
+            c = copy.deepcopy(comp)
+        else:
+            c = copy.copy(comp)
+
+        match_level = getattr(c, "match_level", c.get("match_level", "not_evidenced") if isinstance(c, dict) else "not_evidenced")
+        depth = float(getattr(c, "depth", c.get("depth", 0) if isinstance(c, dict) else 0))
+        quote = getattr(c, "evidence_quote", c.get("evidence_quote", "") if isinstance(c, dict) else "")
+        quote_verified = getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False)
+        verif_src = getattr(c, "verification_source", c.get("verification_source", None) if isinstance(c, dict) else None)
+
+        def _set(item, key, val):
+            if isinstance(item, dict):
+                item[key] = val
+            else:
+                setattr(item, key, val)
+
+        # Rule (iv): Strong match with empty quote is downgraded
+        if match_level == "strong" and (not quote or not str(quote).strip()):
+            _set(c, "match_level", "not_evidenced")
+            _set(c, "depth", 0)
+            _set(c, "quote_verified", False)
+            _set(c, "verification_source", None)
+            _set(c, "quote_span", None)
+        elif quote_verified and (verif_src not in ALLOWED_VERIFICATION_SOURCES):
+            # Rule (i): quote_verified=True without valid verification_source is treated as unverified
+            _set(c, "quote_verified", False)
+            _set(c, "verification_source", None)
+            _set(c, "quote_span", None)
+            downgraded_level = DOWNGRADE_LADDER.get(match_level, "not_evidenced")
+            _set(c, "match_level", downgraded_level)
+            _set(c, "depth", max(0, depth - 1))
+        elif not quote_verified:
+            # Not verified
+            _set(c, "verification_source", None)
+            _set(c, "quote_span", None)
+
+        comp_evals.append(c)
+
+    # Wrap sanitized evaluations into an evaluation container for flags and confidence
+    eval_for_flags = candidate_evaluation
+    if candidate_evaluation is not None:
+        if hasattr(candidate_evaluation, "model_copy"):
+            eval_for_flags = candidate_evaluation.model_copy(update={"competency_evaluations": comp_evals})
+        elif isinstance(candidate_evaluation, dict):
+            eval_for_flags = copy.deepcopy(candidate_evaluation)
+            eval_for_flags["competency_evaluations"] = comp_evals
+        elif hasattr(candidate_evaluation, "competency_evaluations"):
+            eval_for_flags = copy.copy(candidate_evaluation)
+            eval_for_flags.competency_evaluations = comp_evals
 
     score_bd = compute_scores(
         merged_competencies=merged_competencies,
@@ -109,15 +174,11 @@ def build_decision(
     )
 
     eligibility_res = check_eligibility(constraints, resume_facts, config=cfg)
-    flags = evaluate_flags(candidate_evaluation, resume_facts, jd_sufficiency, seniority, engine_mode="llm", config=cfg)
+    flags = evaluate_flags(eval_for_flags, resume_facts, jd_sufficiency, seniority, engine_mode="llm", config=cfg)
 
     # Confidence calculation
-    conf_inputs = getattr(candidate_evaluation, "confidence_inputs", None)
-    v_rate = float(getattr(conf_inputs, "verification_pass_rate", 0.85) if conf_inputs else 0.85)
-    a_rate = float(getattr(conf_inputs, "legacy_agreement_rate", 0.80) if conf_inputs else 0.80)
-
     conf_score, conf_label, needs_review = evaluate_confidence(
-        candidate_eval=candidate_evaluation,
+        candidate_eval=eval_for_flags,
         eligibility=eligibility_res,
         jd_sufficiency=jd_sufficiency,
         resume_facts=resume_facts,
