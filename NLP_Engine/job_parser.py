@@ -4,13 +4,15 @@ from NLP_Engine.skill_db import ALL_SKILLS
 from NLP_Engine.skill_db import MASTER_SKILLS
 from NLP_Engine.experience_extractor import extract_required_experience
 from NLP_Engine.explanation_engine import detect_domain
+from NLP_Engine.core.jd_segmenter import segment_jd
+from NLP_Engine.core.ambiguous_guard import is_stoplisted, validate_ambiguous_skill
 SOFT_SKILLS = MASTER_SKILLS["soft_skills"]
 
 # ----------------------------
 # CONFIG
 # ----------------------------
 
-MANDATORY_KEYWORDS = ["must", "required", "mandatory", "essential"]
+MANDATORY_KEYWORDS = ["must", "required", "requirement", "requirements", "mandatory", "essential", "qualification", "qualifications"]
 PREFERRED_KEYWORDS = ["preferred", "nice to have", "plus", "desirable"]
 
 DEFAULT_WEIGHT = 2
@@ -141,34 +143,50 @@ def extract_job_title(text: str) -> str:
     Attempts to identify the job title — either from an explicit
     'Job Title:' / 'Position:' / 'Role:' label, or the first short,
     title-like line of the JD (most postings open with the title).
+    Ensures that long section headers (e.g. 'About the role:') and paragraphs
+    are never returned as titles (max 8 words).
     """
-    TITLE_LABEL_PATTERN = r"\b(?:job\s*title|position|role|title)\s*[:\-]\s*(.+)"
-    label_match = re.search(TITLE_LABEL_PATTERN, text, re.IGNORECASE)
-    if label_match:
-        title = label_match.group(1).strip()
-        title = re.sub(r"^[\s#*_\-•]+", "", title)
-        title = re.sub(r"[\s*_\-#]+$", "", title)
-        title = title.split("\n")[0].strip()
-        if title and len(title) >= 3:
-            return title[:80]
-
     BLACKLIST_TITLE_LINES = {
         "job description", "about us", "who we are", "responsibilities", "requirements",
         "qualifications", "summary", "overview", "role summary", "job summary", "company overview",
-        "description", "position details", "job details", "role overview", "welcome", "introduction"
+        "description", "position details", "job details", "role overview", "welcome", "introduction",
+        "about the role", "about role", "the role"
     }
 
-    for line in text.strip().split("\n"):
+    # 1. Check the very first non-empty line — in real JDs, line 1 is almost always the title
+    lines = [l.strip() for l in text.strip().split("\n") if l.strip()]
+    if lines:
+        first_line = re.sub(r"^[\s#*_\-•]+", "", lines[0]).strip()
+        first_line = re.sub(r"[\s*_\-#]+$", "", first_line).strip()
+        words = first_line.split()
+        if 1 <= len(words) <= 8 and not first_line.endswith((".", ":", "?", "!")):
+            if first_line.lower() not in BLACKLIST_TITLE_LINES:
+                return first_line
+
+    # 2. Check strict label pattern (e.g., 'Job Title: Software Engineer')
+    TITLE_LABEL_PATTERN = r"^(?:job\s*title|position|title)\s*[:\-]\s*(.+)"
+    for line in lines:
+        line_clean = line.strip()
+        label_match = re.match(TITLE_LABEL_PATTERN, line_clean, re.IGNORECASE)
+        if label_match:
+            title = label_match.group(1).strip()
+            title = re.sub(r"^[\s#*_\-•]+", "", title)
+            title = re.sub(r"[\s*_\-#]+$", "", title)
+            words = title.split()
+            if 1 <= len(words) <= 8 and not title.endswith((".", ":", "?", "!")):
+                if title.lower() not in BLACKLIST_TITLE_LINES:
+                    return title
+
+    # 3. Fallback scan of opening lines
+    for line in lines[:5]:
         line_clean = re.sub(r"^[\s#*_\-•]+", "", line).strip()
         line_clean = re.sub(r"[\s*_\-#]+$", "", line_clean).strip()
-        if not line_clean:
-            continue
-
-        if 3 <= len(line_clean) <= 80 and not line_clean.endswith((".", ":", "?", "!")):
+        words = line_clean.split()
+        if 1 <= len(words) <= 8 and not line_clean.endswith((".", ":", "?", "!")):
             if line_clean.lower() not in BLACKLIST_TITLE_LINES:
                 return line_clean
 
-    return "Not specified"
+    return "Software Engineer"
 
 
 def extract_education_requirement(text: str) -> str:
@@ -330,14 +348,15 @@ def build_job_data(job_text: str) -> dict:
     Only skills found in ALL_SKILLS (the master DB) are considered —
     no NLP noun-chunk fallback, which was the source of garbage tokens.
     """
-    job_text_clean = clean_job_text(job_text)
+    # 1. Segment JD: separate competency requirements from perks, benefits, and logistics
+    seg = segment_jd(job_text)
+    competency_text = seg.get("competency_text", job_text)
+    role_level = seg.get("role_level", "mid")
+    eligibility_constraints = seg.get("logistics_lines", [])
+
+    job_text_clean = clean_job_text(competency_text)
     job_text_lower = job_text_clean.lower()
-    # Split sentences from the ORIGINAL text (line breaks intact), not the
-    # cleaned text — clean_job_text() collapses all whitespace including
-    # newlines, so splitting on \n afterward would never actually separate
-    # bullet points, causing every requirement in the JD (mandatory and
-    # "nice to have" alike) to be merged into one giant sentence.
-    sentences = re.split(r"[.\n]", job_text.lower())
+    sentences = re.split(r"[.\n]", competency_text.lower())
 
     # Many JDs put "Required:" / "Nice to have:" as a standalone heading,
     # with the actual skills listed on separate bullet lines below that
@@ -365,12 +384,25 @@ def build_job_data(job_text: str) -> dict:
     skill_weights = {}
 
     for skill in extracted_skills:
+        skill_lower = skill.lower().strip()
+        if is_stoplisted(skill_lower):
+            continue
+
         pattern = r"\b" + re.escape(skill) + r"\b"
+        matching_sentence = ""
+        for s in sentences:
+            if re.search(pattern, s):
+                matching_sentence = s
+                break
+
+        if not validate_ambiguous_skill(skill_lower, competency_text, matching_sentence):
+            continue
+
         frequency = len(re.findall(pattern, job_text_lower))
 
-    # Soft skills get a low fixed weight and can NEVER be mandatory —
-    # they're rarely stated explicitly in resumes and shouldn't drive
-    # missing-skill penalties.
+        # Soft skills get a low fixed weight and can NEVER be mandatory —
+        # they're rarely stated explicitly in resumes and shouldn't drive
+        # missing-skill penalties.
         if skill in SOFT_SKILLS:
             skill_weights[skill] = 1
             continue
@@ -405,6 +437,9 @@ def build_job_data(job_text: str) -> dict:
 
     return {
         "text": job_text,
+        "competency_text": competency_text,
+        "role_level": role_level,
+        "eligibility_constraints": eligibility_constraints,
         "required_skills": required_skills,
         "preferred_skills": preferred_skills,
         "skill_weights": skill_weights,

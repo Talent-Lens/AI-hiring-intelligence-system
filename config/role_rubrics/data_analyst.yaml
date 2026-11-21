@@ -1,0 +1,39 @@
+# config/role_rubrics/data_analyst.yaml
+role_family: data
+seniority: mid
+rubric_id: data_analyst
+title: Data Analyst / Analytics Engineer Rubric
+description: Focused on SQL, business intelligence, data modeling, and actionable stakeholder reporting.
+
+competencies:
+  - name: Advanced SQL & Querying
+    category: technical
+    weight: 2.0
+    description: Complex joins, CTEs, window functions, and aggregation over large analytical warehouses.
+    acceptable_alternatives: ["sql", "postgresql", "bigquery", "snowflake", "redshift"]
+    evidence_hints: ["window functions", "warehouse queries", "data aggregation"]
+    level_expectation: Writes performant analytical queries across denormalized warehouse tables.
+
+  - name: Data Visualization & Dashboarding
+    category: tool
+    weight: 1.8
+    description: Translating business metrics into interactive dashboards using Tableau, Power BI, or Looker.
+    acceptable_alternatives: ["tableau", "power bi", "looker", "metabase"]
+    evidence_hints: ["executive dashboards", "kpi tracking", "interactive charts"]
+    level_expectation: Designs intuitive data visualizations communicating critical business metrics.
+
+  - name: Python for Data Analysis
+    category: technical
+    weight: 1.5
+    description: Data manipulation, statistical summaries, and exploratory analysis using pandas and numpy.
+    acceptable_alternatives: ["pandas", "numpy", "matplotlib", "seaborn", "jupyter"]
+    evidence_hints: ["eda scripts", "data cleaning notebook", "statistical modeling"]
+    level_expectation: Cleans, transforms, and analyzes messy datasets programmatically.
+
+  - name: Business Acumen & Storytelling
+    category: soft
+    weight: 1.2
+    description: Interpreting metrics, identifying operational insights, and presenting to stakeholders.
+    acceptable_alternatives: ["stakeholder presentations", "kpi definition", "a/b testing"]
+    evidence_hints: ["business recommendations", "experiment analysis"]
+    level_expectation: Translates analytical findings into concrete, actionable business recommendations.

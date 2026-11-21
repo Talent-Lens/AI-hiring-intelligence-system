@@ -1,0 +1,39 @@
+# config/role_rubrics/ml_engineer.yaml
+role_family: ml
+seniority: mid
+rubric_id: ml_engineer
+title: Machine Learning Engineer Rubric
+description: Advanced ML rubric emphasizing deep learning models, training pipelines, and production deployment.
+
+competencies:
+  - name: Deep Learning & Machine Learning Frameworks
+    category: technical
+    weight: 2.0
+    description: Hands-on development with PyTorch, TensorFlow, and scikit-learn for model training.
+    acceptable_alternatives: ["pytorch", "tensorflow", "scikit-learn", "keras", "jax"]
+    evidence_hints: ["model architecture", "loss optimization", "fine-tuning"]
+    level_expectation: Trains, validates, and tunes deep learning architectures for specific business tasks.
+
+  - name: Natural Language Processing & Computer Vision
+    category: domain
+    weight: 1.8
+    description: Core domain modeling in NLP (transformers, embeddings, LLMs) or Computer Vision (CNNs, vision models).
+    acceptable_alternatives: ["nlp", "computer vision", "llms", "hugging face", "transformers", "opencv"]
+    evidence_hints: ["llm fine-tuning", "rag pipelines", "image segmentation", "object detection"]
+    level_expectation: Solves real-world domain challenges using state-of-the-art transformer or vision pipelines.
+
+  - name: Data Engineering & Feature Pipelines
+    category: technical
+    weight: 1.5
+    description: Scalable data extraction, feature engineering, and processing with pandas, SQL, and Spark.
+    acceptable_alternatives: ["pandas", "numpy", "sql", "spark", "data pipelines"]
+    evidence_hints: ["feature preprocessing", "data cleaning", "distributed datasets"]
+    level_expectation: Builds reproducible data pipelines and feature sets for training and evaluation.
+
+  - name: Model Serving & MLOps
+    category: tool
+    weight: 1.5
+    description: Packaging models into low-latency inference APIs using Docker, ONNX, and cloud infrastructure.
+    acceptable_alternatives: ["docker", "fastapi", "triton", "onnx", "mlflow", "aws sagemaker"]
+    evidence_hints: ["model endpoint", "containerized inference", "latency benchmarking"]
+    level_expectation: Deploys trained models as reliable, low-latency microservices in production.

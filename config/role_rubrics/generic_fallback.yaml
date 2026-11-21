@@ -1,0 +1,39 @@
+# config/role_rubrics/generic_fallback.yaml
+role_family: general_swe
+seniority: all
+rubric_id: generic_fallback
+title: General Software Engineering Rubric
+description: Robust fallback rubric for general software engineering positions when no specialized rubric matches.
+
+competencies:
+  - name: Software Design & Clean Code
+    category: technical
+    weight: 2.0
+    description: Writing modular, maintainable, and well-structured code in modern programming languages.
+    acceptable_alternatives: ["clean code", "oop", "design patterns", "modular architecture"]
+    evidence_hints: ["refactoring", "production code", "code architecture"]
+    level_expectation: Produces well-organized code with proper separation of concerns.
+
+  - name: Problem Solving & Technical Aptitude
+    category: technical
+    weight: 1.8
+    description: Breaking down complex requirements into robust technical solutions.
+    acceptable_alternatives: ["system architecture", "debugging", "algorithm design"]
+    evidence_hints: ["challenging bug resolution", "feature architecture"]
+    level_expectation: Solves non-trivial engineering problems systematically.
+
+  - name: Version Control & Engineering Collaboration
+    category: tool
+    weight: 1.4
+    description: Effective use of Git, code reviews, and technical documentation.
+    acceptable_alternatives: ["git", "github", "gitlab", "code reviews"]
+    evidence_hints: ["collaborative repositories", "pull request reviews"]
+    level_expectation: Participates effectively in standard peer review and git workflows.
+
+  - name: Testing & Reliability
+    category: technical
+    weight: 1.2
+    description: Writing unit and integration tests to verify software stability.
+    acceptable_alternatives: ["unit testing", "integration testing", "qa automation"]
+    evidence_hints: ["automated test suites", "regression testing"]
+    level_expectation: Verifies deliverables with comprehensive automated testing.

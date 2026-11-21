@@ -1,0 +1,63 @@
+# config/role_rubrics/sde_intern.yaml
+role_family: general_swe
+seniority: intern
+rubric_id: sde_intern
+title: Software Engineering Intern Rubric
+description: Realistic foundational rubric for intern candidates emphasizing CS fundamentals, DSA, and project initiative over production experience.
+
+competencies:
+  - name: Data Structures & Algorithms
+    category: technical
+    weight: 2.0
+    description: Core algorithmic thinking, arrays, hash maps, trees, sorting, complexity analysis.
+    acceptable_alternatives: ["competitive programming", "leetcode", "hackerrank", "codeforces"]
+    evidence_hints: ["coursework in algorithms", "problem solving", "contest ratings"]
+    level_expectation: Demonstrates clean coding and understanding of basic time/space complexity.
+
+  - name: Programming Fundamentals
+    category: technical
+    weight: 2.0
+    description: Fluency in at least one modern language such as Python, Java, C++, or C.
+    acceptable_alternatives: ["python", "java", "c++", "c", "golang"]
+    evidence_hints: ["class projects", "github repositories", "scripts"]
+    level_expectation: Writes readable, modular code adhering to standard language conventions.
+
+  - name: Real Projects & Applied Development
+    category: technical
+    weight: 1.8
+    description: Hands-on implementation of non-trivial personal, academic, or open-source projects.
+    acceptable_alternatives: ["capstone project", "hackathon project", "personal web app", "bot"]
+    evidence_hints: ["deployed project", "github links", "fullstack toy app", "api consumer"]
+    level_expectation: Has built functional software end-to-end, beyond basic classroom exercises.
+
+  - name: Version Control (Git)
+    category: tool
+    weight: 1.5
+    description: Understanding of git commands, branching, commits, and collaborative repositories.
+    acceptable_alternatives: ["git", "github", "gitlab", "pull requests"]
+    evidence_hints: ["github profile", "pr contributions", "collaborative project"]
+    level_expectation: Familiar with basic branch-and-merge workflows and clean commit hygiene.
+
+  - name: Computer Science Fundamentals
+    category: technical
+    weight: 1.5
+    description: Foundational knowledge of Object-Oriented Programming (OOP), operating systems basics, and DBMS.
+    acceptable_alternatives: ["oop", "operating systems", "dbms", "sql basics"]
+    evidence_hints: ["cs major coursework", "relational database project"]
+    level_expectation: Able to explain basic design patterns, memory concepts, and relational tables.
+
+  - name: Problem Solving & Learning Velocity
+    category: soft
+    weight: 1.2
+    description: Ability to rapidly learn unfamiliar tech stacks, debug issues, and adopt new tools.
+    acceptable_alternatives: ["hackathons", "self-taught tech", "quick study"]
+    evidence_hints: ["learned framework in hackathon", "wide project breadth"]
+    level_expectation: Shows curiosity and self-driven initiative to solve technical roadblocks.
+
+  - name: Communication & Teamwork
+    category: soft
+    weight: 1.0
+    description: Clear articulation of project decisions and collaborative spirit.
+    acceptable_alternatives: ["club leadership", "team projects", "technical writing"]
+    evidence_hints: ["group capstone", "readme documentation"]
+    level_expectation: Documents projects clearly and explains technical choices logically.

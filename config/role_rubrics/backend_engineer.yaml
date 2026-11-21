@@ -1,0 +1,47 @@
+# config/role_rubrics/backend_engineer.yaml
+role_family: backend
+seniority: mid
+rubric_id: backend_engineer
+title: Mid/Senior Backend Software Engineer Rubric
+description: Comprehensive backend rubric focusing on scalable microservices, database architecture, and reliability.
+
+competencies:
+  - name: RESTful APIs & Microservices
+    category: technical
+    weight: 2.0
+    description: Designing and developing high-throughput microservices and RESTful / gRPC APIs.
+    acceptable_alternatives: ["fastapi", "django", "flask", "spring boot", "express", "grpc"]
+    evidence_hints: ["microservice architecture", "api gateway", "throughput metrics"]
+    level_expectation: Architecting scalable endpoints with graceful degradation and rate limiting.
+
+  - name: Database Design & Query Optimization
+    category: technical
+    weight: 1.8
+    description: Advanced relational and NoSQL database modeling, query tuning, and index strategies.
+    acceptable_alternatives: ["postgresql", "mysql", "redis", "mongodb", "elasticsearch"]
+    evidence_hints: ["query optimization", "schema migration", "connection pooling"]
+    level_expectation: Profiling slow queries, optimizing table indices, and managing caching layers.
+
+  - name: Asynchronous Messaging & Event-Driven Systems
+    category: technical
+    weight: 1.5
+    description: Asynchronous queue processing and event streaming for decoupled architectures.
+    acceptable_alternatives: ["celery", "rabbitmq", "kafka", "redis pub/sub", "sqs"]
+    evidence_hints: ["event pipeline", "worker tasks", "dead letter queues"]
+    level_expectation: Implements resilient background workers and handles distributed failures.
+
+  - name: Containerization & Cloud Infrastructure
+    category: tool
+    weight: 1.4
+    description: Container orchestration, cloud deployment, and infrastructure reliability.
+    acceptable_alternatives: ["docker", "kubernetes", "aws", "gcp", "azure", "terraform"]
+    evidence_hints: ["docker-compose", "k8s pods", "aws deployment", "cloud services"]
+    level_expectation: Deploys containerized services to production cloud environments reliably.
+
+  - name: CI/CD & Engineering Best Practices
+    category: tool
+    weight: 1.2
+    description: Continuous integration pipelines, code reviews, automated testing, and security.
+    acceptable_alternatives: ["github actions", "gitlab ci", "jenkins", "pytest"]
+    evidence_hints: ["automated pipelines", "code coverage", "linters"]
+    level_expectation: Maintains CI/CD workflows and enforces rigorous test and review standards.

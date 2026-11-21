@@ -1,0 +1,39 @@
+# config/role_rubrics/frontend_engineer.yaml
+role_family: frontend
+seniority: mid
+rubric_id: frontend_engineer
+title: Frontend Software Engineer Rubric
+description: Focused on modern UI frameworks, responsive design, state management, and performance.
+
+competencies:
+  - name: Modern Frontend Frameworks
+    category: technical
+    weight: 2.0
+    description: Proficiency in React, Vue, Angular, or Next.js for complex UI web apps.
+    acceptable_alternatives: ["react", "vue", "angular", "next.js", "svelte"]
+    evidence_hints: ["component architecture", "hooks", "custom rendering"]
+    level_expectation: Builds reusable component libraries and structured page hierarchies.
+
+  - name: TypeScript & JavaScript Mastery
+    category: technical
+    weight: 1.8
+    description: Deep understanding of ES6+, TypeScript type safety, async events, and DOM manipulation.
+    acceptable_alternatives: ["typescript", "javascript", "es6"]
+    evidence_hints: ["strict typing", "promise management", "event loop"]
+    level_expectation: Writes clean, strongly-typed code minimizing runtime regressions.
+
+  - name: State Management & Client Data Flow
+    category: technical
+    weight: 1.5
+    description: Client-side store architecture, cache management, and server state synchronization.
+    acceptable_alternatives: ["redux", "zustand", "react query", "tanstack query", "context api"]
+    evidence_hints: ["centralized store", "optimistic updates", "data fetching"]
+    level_expectation: Manages complex UI state, client caching, and asynchronous data flows efficiently.
+
+  - name: CSS, Responsive Layouts & Accessibility
+    category: technical
+    weight: 1.4
+    description: Modern responsive styling (Tailwind, CSS Modules), WCAG accessibility, and UX fidelity.
+    acceptable_alternatives: ["tailwind css", "css modules", "sass", "styled-components"]
+    evidence_hints: ["responsive design", "mobile friendly", "accessible markup"]
+    level_expectation: Implements responsive layouts that perform smoothly across devices and viewports.

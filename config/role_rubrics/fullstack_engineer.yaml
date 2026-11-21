@@ -1,0 +1,39 @@
+# config/role_rubrics/fullstack_engineer.yaml
+role_family: fullstack
+seniority: mid
+rubric_id: fullstack_engineer
+title: Fullstack Software Engineer Rubric
+description: Balanced rubric covering end-to-end web architecture, API integration, and database operations.
+
+competencies:
+  - name: Backend API Engineering
+    category: technical
+    weight: 2.0
+    description: Designing and developing REST APIs, authentication, and service business logic.
+    acceptable_alternatives: ["fastapi", "django", "express", "node", "spring boot"]
+    evidence_hints: ["api endpoints", "auth tokens", "backend architecture"]
+    level_expectation: Can build full backend services and integrate authentication flows.
+
+  - name: Modern Frontend Development
+    category: technical
+    weight: 1.8
+    description: Implementing client applications with React, Next.js, or Vue.
+    acceptable_alternatives: ["react", "next.js", "vue", "typescript"]
+    evidence_hints: ["component hierarchy", "client-side fetching", "ui integration"]
+    level_expectation: Delivers functional user interfaces that interact seamlessly with backend APIs.
+
+  - name: Database Modeling & Integration
+    category: technical
+    weight: 1.6
+    description: Database schema design, ORM integration, and query handling.
+    acceptable_alternatives: ["postgresql", "mysql", "mongodb", "prisma", "sqlalchemy"]
+    evidence_hints: ["database migrations", "orm schemas", "crud integration"]
+    level_expectation: Manages data models, migrations, and relationship integrity across the stack.
+
+  - name: Deployment & Fullstack DevOps
+    category: tool
+    weight: 1.2
+    description: Dockerizing fullstack applications and deploying to cloud infrastructure.
+    acceptable_alternatives: ["docker", "aws", "gcp", "vercel", "github actions"]
+    evidence_hints: ["docker-compose setups", "production deployment"]
+    level_expectation: Ships and operates end-to-end applications in production environments.

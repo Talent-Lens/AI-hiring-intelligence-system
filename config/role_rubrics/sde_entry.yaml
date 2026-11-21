@@ -1,0 +1,47 @@
+# config/role_rubrics/sde_entry.yaml
+role_family: backend
+seniority: entry
+rubric_id: sde_entry
+title: Entry-Level Software Engineer Rubric
+description: Rubric for junior engineers and fresh graduates with 0-1 years of professional experience.
+
+competencies:
+  - name: Core Programming & OOP
+    category: technical
+    weight: 2.0
+    description: Strong command of language concepts, OOP principles, and clean design.
+    acceptable_alternatives: ["python", "java", "c++", "c#", "golang", "typescript"]
+    evidence_hints: ["production features", "internship delivery", "clean code"]
+    level_expectation: Writes robust, maintainable code with unit tests.
+
+  - name: Web Frameworks & REST APIs
+    category: technical
+    weight: 1.8
+    description: Building and consuming RESTful web services and API endpoints.
+    acceptable_alternatives: ["fastapi", "flask", "django", "spring boot", "express", "nest"]
+    evidence_hints: ["api development", "crud endpoints", "json serialization"]
+    level_expectation: Can design and implement clean CRUD endpoints with error handling.
+
+  - name: Relational Databases & SQL
+    category: technical
+    weight: 1.5
+    description: Writing relational schema queries, basic joins, and ORM operations.
+    acceptable_alternatives: ["postgresql", "mysql", "sqlite", "sqlalchemy", "prisma"]
+    evidence_hints: ["schema design", "database migrations", "sql queries"]
+    level_expectation: Understands relational normalization, indexing, and transactional queries.
+
+  - name: Testing & Code Quality
+    category: technical
+    weight: 1.2
+    description: Automated unit testing, test-driven principles, and linting.
+    acceptable_alternatives: ["pytest", "junit", "jest", "unittest", "mocking"]
+    evidence_hints: ["test coverage", "ci test suite"]
+    level_expectation: Writes unit tests covering edge cases and happy paths.
+
+  - name: Containerization & Deployment Basics
+    category: tool
+    weight: 1.0
+    description: Basic Docker containers and deployment to cloud or VPS services.
+    acceptable_alternatives: ["docker", "docker compose", "render", "heroku", "aws ec2"]
+    evidence_hints: ["dockerfile creation", "deployed service"]
+    level_expectation: Can containerize an application and run local multi-container setups.

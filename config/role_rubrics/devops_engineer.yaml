@@ -1,0 +1,39 @@
+# config/role_rubrics/devops_engineer.yaml
+role_family: devops
+seniority: mid
+rubric_id: devops_engineer
+title: DevOps & Platform Engineer Rubric
+description: Focused on infrastructure as code, CI/CD pipelines, container orchestration, and system reliability.
+
+competencies:
+  - name: Cloud Platforms & Infrastructure as Code
+    category: technical
+    weight: 2.0
+    description: Managing cloud resources using AWS, GCP, Azure, and Terraform / CloudFormation.
+    acceptable_alternatives: ["aws", "gcp", "azure", "terraform", "cloudformation"]
+    evidence_hints: ["iac modules", "cloud architecture", "vpc management"]
+    level_expectation: Provisions and manages secure, scalable cloud infrastructure declaratively.
+
+  - name: Kubernetes & Container Orchestration
+    category: technical
+    weight: 1.8
+    description: Designing, deploying, and maintaining Kubernetes clusters, Helm charts, and Docker workloads.
+    acceptable_alternatives: ["kubernetes", "k8s", "docker", "helm", "docker-compose"]
+    evidence_hints: ["cluster management", "helm templates", "pod auto-scaling"]
+    level_expectation: Configures container deployments, ingress controllers, and auto-scaling policies.
+
+  - name: CI/CD Pipelines & Automation
+    category: tool
+    weight: 1.6
+    description: Designing automated build, test, and release pipelines.
+    acceptable_alternatives: ["github actions", "gitlab ci", "jenkins", "argo cd"]
+    evidence_hints: ["pipeline yaml", "automated deployments", "release stages"]
+    level_expectation: Builds secure, automated deployment pipelines with rollback capabilities.
+
+  - name: Observability & Reliability Engineering
+    category: tool
+    weight: 1.4
+    description: System metrics, log aggregation, alerting, and incident response.
+    acceptable_alternatives: ["prometheus", "grafana", "datadog", "elk", "opentelemetry"]
+    evidence_hints: ["dashboard alerts", "slo definitions", "log monitoring"]
+    level_expectation: Establishes proactive monitoring and alert thresholds across infrastructure.
