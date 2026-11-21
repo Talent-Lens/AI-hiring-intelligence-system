@@ -1,0 +1,53 @@
+# config/llm.yaml
+# LLM Provider Configuration, Model Routing, and Rate Limiting Guardrails
+# NOTE: Active RPM/TPM/RPD limits depend on your specific tier/project in Google AI Studio
+# and Groq Console. Values below are conservative base free-tier limits and MUST be checked
+# against the official consoles (https://ai.google.dev/gemini-api/docs/rate-limits and
+# https://console.groq.com/settings/limits) before running large production workloads.
+
+feature_flags:
+  use_llm_layer: true # overridable by USE_LLM_LAYER environment variable (e.g. USE_LLM_LAYER=false)
+  calls_per_resume: 1 # designed for 1 structured evaluation call per resume
+
+providers:
+  primary:
+    name: gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta
+    # Set your Gemini model ID from your Google AI Studio model list (run `python scripts/list_models.py`)
+    # Do not hard-code retired models. Inspect available models and set your active model ID below:
+    extraction_model: "YOUR_GEMINI_MODEL" # Set from your AI Studio model list
+    evaluation_model: "YOUR_GEMINI_MODEL" # Set from your AI Studio model list
+    max_output_tokens: 4096
+    # Verified free tier baseline limits:
+    # Deprecated models excluded: gemini-1.5-flash-8b, gemini-1.5-pro (deprecated on free tier)
+    rate_limits:
+      requests_per_minute: 15
+      tokens_per_minute: 1000000 # UNVERIFIED: depends on project tier
+      requests_per_day: 1500
+    timeout_seconds: 30
+    temperature: 0.0
+
+  fallback:
+    name: groq
+    base_url: https://api.groq.com/openai/v1
+    extraction_model: llama-3.1-8b-instant
+    evaluation_model: llama-3.3-70b-versatile
+    max_output_tokens: 4096
+    # Verified free tier baseline limits:
+    rate_limits:
+      requests_per_minute: 30
+      tokens_per_minute: 6000 # UNVERIFIED: llama-3.3-70b is 6k TPM, llama-3.1-8b is 20k TPM
+      requests_per_day: 14400 # UNVERIFIED: 8b is 14.4k RPD, 70b is 1k RPD
+    timeout_seconds: 25
+    temperature: 0.0
+
+resilience:
+  max_retries: 2
+  retry_delay_seconds: 1.5
+  exponential_backoff_factor: 2.0
+  jitter: true
+
+cache:
+  enabled: true
+  db_path: cache/llm_cache.db
+  default_ttl_seconds: 604800 # 7 days
