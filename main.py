@@ -13,7 +13,7 @@ from NLP_Engine.experience_extractor import calculate_total_experience
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
 from NLP_Engine.decision.decision_builder import build_decision
-from NLP_Engine.decision.pool import summarize_pool
+from NLP_Engine.decision.pool import summarize_pool, calculate_percentile
 from NLP_Engine.decision.schemas import ResumeFacts
 from NLP_Engine.decision.scorer import load_scoring_config
 
@@ -194,9 +194,16 @@ def process_resumes(
         candidate["rank"] = idx + 1
         candidate["total_candidates"] = total_candidates
         if total_candidates > 1:
-            candidate["percentile"] = round(((total_candidates - idx) / total_candidates) * 100, 1)
+            candidate["percentile_legacy"] = round(((total_candidates - idx) / total_candidates) * 100, 1)
         else:
-            candidate["percentile"] = 100.0
+            candidate["percentile_legacy"] = 100.0
+
+        if enable_decision and decisions:
+            # Spec percentile: share of other candidates with lower fit_score; None if < 5 candidates
+            target_dec = candidate.get("decision")
+            candidate["percentile"] = calculate_percentile(target_dec, decisions) if target_dec else None
+        else:
+            candidate["percentile"] = candidate["percentile_legacy"]
 
     if enable_decision:
         pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg)

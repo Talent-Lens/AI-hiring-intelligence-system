@@ -50,26 +50,27 @@ def rank_pool(decisions: List[Any]) -> List[Any]:
 def calculate_percentile(target: Any, pool: List[Any]) -> Optional[float]:
     """
     Returns the percentage of other candidates in the pool who have a lower fit_score.
+    Spec definition: N_lower / (N - 1) * 100.0.
     Returns None if the pool has fewer than 5 candidates.
     """
-    if len(pool) < 5:
+    n = len(pool)
+    if n < 5:
         return None
 
     if isinstance(target, (int, float)):
         target_score = float(target)
-        others = [d for d in pool if float(_get_field(d, "fit_score", 0.0) or 0.0) != target_score]
-        if not others:
-            # If all have same score
-            return 0.0
-    else:
-        target_score = float(_get_field(target, "fit_score", 0.0) or 0.0)
-        others = [d for d in pool if d is not target]
+        lower_count = sum(1 for d in pool if float(_get_field(d, "fit_score", 0.0) or 0.0) < target_score)
+        pct = (lower_count / (n - 1)) * 100.0
+        return round(min(100.0, max(0.0, pct)), 1)
 
-    if not others:
+    target_score = float(_get_field(target, "fit_score", 0.0) or 0.0)
+    others = [d for d in pool if d is not target]
+    denom = len(others) if len(others) == n - 1 else (n - 1)
+    if denom <= 0:
         return None
-
     lower_count = sum(1 for d in others if float(_get_field(d, "fit_score", 0.0) or 0.0) < target_score)
-    return round((lower_count / len(others)) * 100.0, 1)
+    pct = (lower_count / denom) * 100.0
+    return round(min(100.0, max(0.0, pct)), 1)
 
 
 def find_near_misses(
@@ -92,7 +93,7 @@ def find_near_misses(
         concerns = _get_field(d, "concerns", [])
         strengths = _get_field(d, "strengths", [])
 
-        if rec_val == "consider" or fit_val < adv_cutoff:
+        if rec_val == "consider":
             diff = adv_cutoff - fit_val
             if 0 < diff <= margin:
                 top_concerns = [_get_field(c, "competency_name", "") for c in (concerns or [])[:2]]
@@ -196,7 +197,8 @@ def summarize_pool(
     duplicate_groups = []
     if candidate_texts:
         hashes = {}
-        for idx, txt in enumerate(candidate_texts):
+        text_list = list(candidate_texts.values()) if isinstance(candidate_texts, dict) else candidate_texts
+        for idx, txt in enumerate(text_list):
             norm = " ".join(txt.strip().lower().split())
             if not norm:
                 continue
