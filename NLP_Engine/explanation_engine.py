@@ -12,7 +12,7 @@ def detect_domain(matched_skills):
               for domain, signals in domain_signals.items()}
     return max(scores, key=scores.get) if any(scores.values()) else "Professional"
 
-def generate_candidate_insights(result, gap):
+def generate_candidate_insights(result, gap, job_data=None):
     matched = gap.get("matched_skills", [])
     missing = gap.get("missing_skills", [])
     demonstrated = result.get("demonstrated_skills", {})
@@ -21,6 +21,7 @@ def generate_candidate_insights(result, gap):
     semantic_score = result.get("semantic_score", 0)
     rule_score = result.get("rule_score", 0)
     domain = detect_domain(matched)
+    role_level = (job_data.get("role_level") if isinstance(job_data, dict) else None) or result.get("role_level", "mid")
 
     strengths = []
     weaknesses = []
@@ -60,7 +61,10 @@ def generate_candidate_insights(result, gap):
         weaknesses.append(f"📜 Listed without project execution proof: {top_mentioned}")
 
     if experience < 2 and rule_score < 0.5:
-        weaknesses.append("📉 Limited experience and low keyword coverage for senior-level expectations")
+        if str(role_level).lower() in ["intern", "entry"]:
+            weaknesses.append("📉 Early-career profile with limited project coverage for stated requirements")
+        else:
+            weaknesses.append("📉 Limited experience and low keyword coverage for senior-level expectations")
 
     if not weaknesses:
         weaknesses.append("No critical skill gaps or major risk factors identified")

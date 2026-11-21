@@ -1,4 +1,7 @@
+import os
 import re
+import yaml
+import logging
 from sklearn.metrics.pairwise import cosine_similarity
 from NLP_Engine.skill_gap_analyzer import analyze_skill_gap
 from NLP_Engine.skill_synonyms import normalize_skills
@@ -9,6 +12,25 @@ from NLP_Engine.evidence_mapper import extract_semantic_evidence
 from NLP_Engine.skill_db import MASTER_SKILLS
 from NLP_Engine.experience_extractor import extract_required_experience
 SOFT_SKILLS = MASTER_SKILLS["soft_skills"]
+
+logger = logging.getLogger(__name__)
+
+_CONFIG_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "config"))
+
+def load_scoring_config():
+    path = os.path.join(_CONFIG_DIR, "scoring.yaml")
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+        except Exception as e:
+            logger.warning(f"[Matcher] Error reading scoring.yaml: {e}")
+    return {"thresholds": {"min_concrete_skills_for_rule_score": 4}}
+
+_SCORING_CFG = load_scoring_config()
+MIN_CONCRETE_SKILLS = _SCORING_CFG.get("thresholds", {}).get("min_concrete_skills_for_rule_score", 4)
+JD_SUFFICIENCY_THRESHOLD = _SCORING_CFG.get("thresholds", {}).get("jd_sufficiency_threshold", 40)
+from NLP_Engine.jd.sufficiency import compute_jd_sufficiency
 # ----------------------------
 # LOAD MODEL (Singleton)
 # ----------------------------
@@ -93,22 +115,9 @@ def match_resume_to_job(
     rule_weight=0.6
 ):
 
-    # Dynamic weight adjustment based on JD complexity
-    skill_count = len(job_data["skill_weights"])
-
-    if skill_count >= 15:
-        semantic_weight, rule_weight = 0.25, 0.75
-    elif skill_count >= 8:
-        semantic_weight, rule_weight = 0.35, 0.65
-    else:
-        semantic_weight, rule_weight = 0.50, 0.50
-
-    # Safety check
-    if round(semantic_weight + rule_weight, 2) != 1.0:
-        raise ValueError("semantic_weight + rule_weight must equal 1.0")
-
     job_text = job_data["text"]
-    required_skills = set(normalize_skills(job_data["skill_weights"]))
+    skill_weights = job_data.get("skill_weights", {})
+    required_skills = set(normalize_skills(skill_weights))
 
     resume_text = resume_data["text"]
     resume_skills = set(normalize_skills(resume_data["skills"]))
@@ -117,8 +126,39 @@ def match_resume_to_job(
     rule_score, matched_required, missing_required, semantic_skill_matches, skill_coverage = compute_rule_score(
         required_skills,
         resume_skills,
-        job_data["skill_weights"],
+        skill_weights,
     )
+
+    # Concrete skill count check (threshold from config/scoring.yaml)
+    concrete_skills = [s for s in skill_weights if s not in SOFT_SKILLS]
+    concrete_skill_count = len(concrete_skills)
+    rule_score_applicable = (concrete_skill_count >= MIN_CONCRETE_SKILLS)
+
+    score_basis = "rule+semantic" if rule_score_applicable else "semantic_only"
+
+    # Compute deterministic JD sufficiency
+    jd_sufficiency_score, jd_sufficiency_reason = compute_jd_sufficiency(
+        job_data.get("text", ""), concrete_skill_count
+    )
+    low_confidence = (score_basis == "semantic_only" or jd_sufficiency_score < JD_SUFFICIENCY_THRESHOLD)
+
+    if not rule_score_applicable:
+        semantic_weight, rule_weight = 1.0, 0.0
+        rule_score_display = "N/A"
+        rule_score_note = f"Not applicable: fewer than {MIN_CONCRETE_SKILLS} concrete skills found in JD; weight redistributed to semantic score"
+    else:
+        rule_score_display = f"{int(round(rule_score, 2) * 100)}%"
+        rule_score_note = "Applicable"
+        if len(skill_weights) >= 15:
+            semantic_weight, rule_weight = 0.25, 0.75
+        elif len(skill_weights) >= 8:
+            semantic_weight, rule_weight = 0.35, 0.65
+        else:
+            semantic_weight, rule_weight = 0.50, 0.50
+
+    # Safety check
+    if round(semantic_weight + rule_weight, 2) != 1.0:
+        raise ValueError("semantic_weight + rule_weight must equal 1.0")
 
     # Classified Skills & Evidence Mapping
     categorized_skills = classify_skills_by_section(resume_text, required_skills, semantic_skill_matches)
@@ -150,11 +190,11 @@ def match_resume_to_job(
 
     if exp_ratio >= 1.0:
         full_bonus = min((exp_ratio - 1.0) * 0.08, 0.08)
-    # "unknown" source means no real signal was found at all — don't reward it.
+    # "unknown" or "none" source means no real signal was found at all — don't reward it.
     # "claimed" (a stated "X years experience" with no date ranges) gets a
     # reduced bonus since it's unverified. "calculated" (real date ranges
     # found in the resume) gets the full bonus.
-        if experience_source == "unknown":
+        if experience_source in ("unknown", "none"):
             experience_bonus = 0.0
         elif experience_source == "claimed":
             experience_bonus = full_bonus * 0.5
@@ -183,7 +223,7 @@ def match_resume_to_job(
     # ---------------- TIERED PENALTY SYSTEM ----------------
     penalty_multiplier = 1.0
 
-    if mandatory_skills:
+    if mandatory_skills and rule_score_applicable:
         penalty_ratio = len(mandatory_missing) / len(mandatory_skills)
 
         if penalty_ratio >= 0.75:
@@ -193,7 +233,7 @@ def match_resume_to_job(
         elif penalty_ratio > 0:
             penalty_multiplier = 0.8
 
-    if rule_score < 0.20 and semantic_score > 0.30:
+    if rule_score < 0.20 and semantic_score > 0.30 and rule_score_applicable:
         penalty_multiplier = max(penalty_multiplier, 0.75)
 
     final_score = (pre_penalty_score * penalty_multiplier)
@@ -211,13 +251,13 @@ def match_resume_to_job(
     # ---------------- EXPLANATION METRICS ----------------
     mandatory_match_percentage = (
         (len(mandatory_skills) - len(mandatory_missing)) / len(mandatory_skills)
-        if mandatory_skills else 1
+        if mandatory_skills and rule_score_applicable else 1.0
     )
     # ---------------- RELIABILITY FLAG ----------------
     reliability_flag = None
-    if rule_score < 0.2 and semantic_score > 0.3:
+    if rule_score < 0.2 and semantic_score > 0.3 and rule_score_applicable:
         reliability_flag = "low_keyword_overlap_possible_vocabulary_mismatch"
-    elif len(job_data["skill_weights"]) < 5:
+    elif len(job_data.get("skill_weights", {})) < 5:
         reliability_flag = "sparse_job_description_low_confidence"
 
     # Filter soft skills from what is displayed to the user
@@ -232,23 +272,32 @@ def match_resume_to_job(
         {
             "semantic_score": semantic_score,
             "total_experience": experience,
-            "rule_score": rule_score,
+            "rule_score": rule_score if rule_score_applicable else 0.5,
             "demonstrated_skills": categorized_skills["Demonstrated"],
-            "mentioned_only_skills": categorized_skills["Mentioned Only"]
+            "mentioned_only_skills": categorized_skills["Mentioned Only"],
+            "role_level": job_data.get("role_level", "mid")
         },
         {
             "matched_skills": list(matched_required) if isinstance(matched_required, set) else matched_required,
             "missing_skills": missing_required_display
-        }
+        },
+        job_data=job_data
     )
 
     return {
         "final_score": round(final_score, 4),
+        "score_basis": score_basis,
+        "low_confidence": low_confidence,
+        "jd_sufficiency_score": jd_sufficiency_score,
+        "jd_sufficiency_reason": jd_sufficiency_reason,
         "reliability_flag": reliability_flag,
         "base_score": round(base_score, 4),
         "experience_bonus": round(experience_bonus, 4),
         "pre_penalty_score": round(pre_penalty_score, 4),
-        "rule_score": round(rule_score, 4),
+        "rule_score": round(rule_score, 4) if rule_score_applicable else 0.0,
+        "rule_score_applicable": rule_score_applicable,
+        "rule_score_display": rule_score_display,
+        "rule_score_note": rule_score_note,
         "semantic_score": round(semantic_score, 4),
         "matched_required": matched_required_display,
         "missing_required": missing_required_display,
@@ -264,13 +313,14 @@ def match_resume_to_job(
         "skill_evidence": {**categorized_skills["Demonstrated"], **categorized_skills["Mentioned Only"]},
         "explanation": {
             "semantic_contribution": round(semantic_weight * semantic_score, 4),
-            "rule_contribution": round(rule_weight * rule_score, 4),
+            "rule_contribution": round(rule_weight * rule_score, 4) if rule_score_applicable else 0.0,
+            "rule_score_applicable": rule_score_applicable,
             "experience_bonus": round(experience_bonus, 4),
             "candidate_experience_years": experience,
             "experience_source": experience_source, 
             "required_experience_years": required_experience,
-            "mandatory_missing_count": len(mandatory_missing),
-            "mandatory_match_percentage": round(mandatory_match_percentage, 2),
+            "mandatory_missing_count": len(mandatory_missing) if rule_score_applicable else 0,
+            "mandatory_match_percentage": round(mandatory_match_percentage, 2) if rule_score_applicable else 1.0,
             "penalty_multiplier": round(penalty_multiplier, 4)
         }
     }

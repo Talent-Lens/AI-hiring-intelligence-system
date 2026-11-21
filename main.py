@@ -23,7 +23,7 @@ def process_resumes(job_text: str, resume_files: list):
 
             match_result = match_resume_to_job(job_data, resume_data)
             skill_gap = analyze_skill_gap(job_data, resume_data)
-            insights = generate_candidate_insights(match_result, skill_gap)
+            insights = match_result.get("candidate_insights") or generate_candidate_insights(match_result, skill_gap, job_data=job_data)
 
             clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
             results.append({

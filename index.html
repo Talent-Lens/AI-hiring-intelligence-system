@@ -935,7 +935,7 @@
             '<td style="font-weight:600;color:var(--text)">' + (cand.filename || ('Candidate ' + rankNum)) + '</td>' +
             '<td><strong style="color:var(--accent);font-size:0.95rem">' + scoreVal + '</strong> / 100</td>' +
             '<td><span class="match-badge ' + (cat.toLowerCase().indexOf('strong')>=0?'strong':cat.toLowerCase().indexOf('moderate')>=0?'moderate':'weak') + '" style="margin:0;padding:3px 8px;font-size:0.6rem">' + cat + '</span></td>' +
-            '<td>' + Math.round(((cand.rule_score || 0)) * 100) + '%</td>' +
+            '<td>' + (cand.rule_score_applicable === false ? 'N/A' : (Math.round(((cand.rule_score || 0)) * 100) + '%')) + '</td>' +
             '<td>' + Math.round(((cand.semantic_score || 0)) * 100) + '%</td>' +
             '<td>' + ((cand.total_experience || 0)).toFixed(1) + ' yrs</td>' +
             '<td><button type="button" class="btn-inspect">Inspect</button></td>';
@@ -1005,8 +1005,8 @@
 
       document.getElementById('nlpFinalScore').textContent = nlpScore;
       document.getElementById('nlpSemanticScore').textContent = Math.round(((nlp.semantic_score !== undefined ? nlp.semantic_score : 0)) * 100);
-      document.getElementById('nlpRuleScore').textContent = Math.round(((nlp.rule_score !== undefined ? nlp.rule_score : 0)) * 100);
-      document.getElementById('nlpSkillCoverage').textContent = Math.round(((nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0)) * 100);
+      document.getElementById('nlpRuleScore').textContent = (nlp.rule_score_applicable === false ? 'N/A' : Math.round(((nlp.rule_score !== undefined ? nlp.rule_score : 0)) * 100));
+      document.getElementById('nlpSkillCoverage').textContent = (nlp.rule_score_applicable === false ? 'N/A' : Math.round(((nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0)) * 100));
       document.getElementById('nlpExperience').textContent = ((nlp.total_experience !== undefined ? nlp.total_experience : 0)).toFixed(1);
 
       setTimeout(function() {
@@ -1015,10 +1015,10 @@
         var cov = Math.round(((nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0)) * 100);
         document.getElementById('fillSemantic').style.width = sem + '%';
         document.getElementById('barSemantic').textContent = sem + '%';
-        document.getElementById('fillRule').style.width = rule + '%';
-        document.getElementById('barRule').textContent = rule + '%';
-        document.getElementById('fillCoverage').style.width = cov + '%';
-        document.getElementById('barCoverage').textContent = cov + '%';
+        document.getElementById('fillRule').style.width = (nlp.rule_score_applicable === false ? '0%' : rule + '%');
+        document.getElementById('barRule').textContent = (nlp.rule_score_applicable === false ? 'N/A' : rule + '%');
+        document.getElementById('fillCoverage').style.width = (nlp.rule_score_applicable === false ? '0%' : cov + '%');
+        document.getElementById('barCoverage').textContent = (nlp.rule_score_applicable === false ? 'N/A' : cov + '%');
       }, 200);
 
       // 1. Proven / Demonstrated Skills

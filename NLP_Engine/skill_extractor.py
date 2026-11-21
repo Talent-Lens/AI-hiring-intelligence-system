@@ -4,6 +4,7 @@ from spacy.matcher import PhraseMatcher
 from NLP_Engine.experience_extractor import split_resume_into_sections
 from NLP_Engine.skill_db import MASTER_SKILLS, ALL_SKILLS
 from NLP_Engine.skill_synonyms import CANONICAL_MAP, normalize_skills
+from NLP_Engine.core.ambiguous_guard import is_stoplisted, validate_ambiguous_skill
 
 SOFT_SKILLS = MASTER_SKILLS["soft_skills"]
 
@@ -95,6 +96,12 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
         extracted = set()
         for match_id, start, end in matches:
             skill_name = nlp.vocab.strings[match_id]
+            span = doc[start:end]
+            sent_text = span.sent.text.strip() if span.sent else ""
+            if is_stoplisted(skill_name) or is_stoplisted(span.text):
+                continue
+            if not validate_ambiguous_skill(skill_name, doc.text, sent_text):
+                continue
             extracted.add(skill_name)
         return list(extracted)
     
@@ -108,6 +115,11 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
         skill_name = nlp.vocab.strings[match_id]
         span = doc[start:end]
         matched_text = span.text
+        sent_text = span.sent.text.strip() if span.sent else ""
+        if is_stoplisted(skill_name) or is_stoplisted(matched_text):
+            continue
+        if not validate_ambiguous_skill(skill_name, doc.text, sent_text):
+            continue
         raw_evidence = span.sent.text.strip()
         
         best_line = raw_evidence

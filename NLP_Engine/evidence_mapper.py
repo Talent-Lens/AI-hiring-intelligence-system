@@ -1,6 +1,7 @@
 
 from sklearn.metrics.pairwise import cosine_similarity
 import re
+from NLP_Engine.core.jd_segmenter import is_logistics_or_eligibility, is_perks_or_benefits
 
 # Load model (Singleton pattern for efficiency if needed, but here simple local)
 # In production, we'd share this with matcher.py
@@ -44,8 +45,10 @@ def extract_semantic_evidence(job_text, resume_text, threshold=0.60):
     
     # We want to find the best resume sentence for each job requirement
     for j_idx, job_sent in enumerate(job_sentences):
-        # Only look at sentences that look likerequirements (not headers)
+        # Only look at sentences that look like requirements (not headers, not logistics, not perks)
         if job_sent.isupper() or len(job_sent) < 40:
+            continue
+        if is_logistics_or_eligibility(job_sent) or is_perks_or_benefits(job_sent):
             continue
             
         best_r_idx = similarities[:, j_idx].argmax()
