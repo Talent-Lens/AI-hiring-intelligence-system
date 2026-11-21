@@ -164,7 +164,7 @@ class EvaluatedCompetency(BaseModel):
     depth: int
     evidence_quote: str
     quote_verified: bool
-    quote_span: Tuple[int, int]
+    quote_span: Optional[Tuple[int, int]] = None
     reasoning: str
     chunk_similarity: float
     agreement: str
