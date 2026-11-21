@@ -1,0 +1,155 @@
+{
+  "filename_or_id": "synthetic_missing_must_backend.pdf",
+  "engine_mode": "llm",
+  "resume_profile": {
+    "education": ["B.S. in Computer Science, University of Technology (2019-2023)"],
+    "roles": [
+      {
+        "title": "Database Administrator",
+        "company": "Apex Cloud Systems",
+        "tenure_dates": "June 2023 - Present",
+        "tenure_months": 20,
+        "is_current": true,
+        "responsibilities": ["Maintained PostgreSQL clusters and Redis caches", "Configured Docker containers"]
+      }
+    ],
+    "projects": [],
+    "technologies": ["PostgreSQL", "Redis", "Docker", "Git", "CI/CD"],
+    "level_signals": ["Database administration"],
+    "stated_availability": "Available immediately for full-time employment",
+    "stated_location": "Seattle, WA (open to remote or relocation)"
+  },
+  "competency_evaluations": [
+    {
+      "name": "Python",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": null,
+      "reasoning": "No Python experience found in resume.",
+      "chunk_similarity": 0.12,
+      "agreement": "agree",
+      "jd_context": "Strong proficiency in Python",
+      "overlaps_with": []
+    },
+    {
+      "name": "FastAPI",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": null,
+      "reasoning": "No FastAPI experience found in resume.",
+      "chunk_similarity": 0.08,
+      "agreement": "agree",
+      "jd_context": "FastAPI or Django",
+      "overlaps_with": []
+    },
+    {
+      "name": "Django",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": null,
+      "reasoning": "No Django experience found in resume.",
+      "chunk_similarity": 0.10,
+      "agreement": "agree",
+      "jd_context": "FastAPI or Django",
+      "overlaps_with": []
+    },
+    {
+      "name": "PostgreSQL",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Maintained PostgreSQL clusters and Redis caches",
+      "quote_verified": true,
+      "quote_span": [100, 147],
+      "reasoning": "Solid database maintenance experience.",
+      "chunk_similarity": 0.81,
+      "agreement": "agree",
+      "jd_context": "PostgreSQL database experience",
+      "overlaps_with": []
+    },
+    {
+      "name": "Redis",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Maintained PostgreSQL clusters and Redis caches",
+      "quote_verified": true,
+      "quote_span": [100, 147],
+      "reasoning": "Hands-on Redis caching maintenance.",
+      "chunk_similarity": 0.78,
+      "agreement": "agree",
+      "jd_context": "Redis caching",
+      "overlaps_with": []
+    },
+    {
+      "name": "Docker",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 2,
+      "evidence_quote": "Configured Docker containers",
+      "quote_verified": true,
+      "quote_span": [150, 178],
+      "reasoning": "Basic container configuration.",
+      "chunk_similarity": 0.72,
+      "agreement": "agree",
+      "jd_context": "Docker containerization",
+      "overlaps_with": []
+    },
+    {
+      "name": "Git",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 2,
+      "evidence_quote": "Used Git for version control",
+      "quote_verified": true,
+      "quote_span": [180, 208],
+      "reasoning": "Basic version control usage.",
+      "chunk_similarity": 0.70,
+      "agreement": "agree",
+      "jd_context": "Git version control",
+      "overlaps_with": []
+    },
+    {
+      "name": "CI/CD",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": null,
+      "reasoning": "No CI/CD pipeline experience mentioned.",
+      "chunk_similarity": 0.15,
+      "agreement": "agree",
+      "jd_context": "CI/CD pipelines",
+      "overlaps_with": []
+    }
+  ],
+  "confidence_inputs": {
+    "jd_sufficiency": 90,
+    "verification_pass_rate": 0.8,
+    "legacy_agreement_rate": 0.75,
+    "resume_word_count": 220,
+    "sections_found": ["experience", "education", "skills"]
+  },
+  "flags": {},
+  "usage": {
+    "total_tokens": 1100
+  }
+}
