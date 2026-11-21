@@ -1,0 +1,13 @@
+Arjun's CV
+Arjun Mehta | Phone: +91 9000000000 | Email: arjun.mehta.synth@example.com
+
+SUMMARY
+Arjun's core expertise covers Python microservices and cloud infrastructure.
+
+EXPERIENCE
+Software Engineer - ApexAI Solutions (July 2023 - Present)
+- Designed REST APIs with Python and Docker.
+- Managed container clusters on Kubernetes.
+
+SKILLS
+Python, Docker, Kubernetes, Git

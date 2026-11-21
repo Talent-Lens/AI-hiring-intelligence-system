@@ -1,0 +1,13 @@
+Rohan Sharma
+rohan.sharma.synth@example.com | 9876543210 | New Delhi, India
+
+PROFESSIONAL SUMMARY
+Full Stack Developer with expertise in Python, Django, and PostgreSQL.
+
+WORK EXPERIENCE
+Software Engineer - NovaCore Tech (June 2022 - Present)
+- Developed scalable REST APIs using Django and PostgreSQL.
+- Designed CI/CD deployment pipelines using Git and Docker.
+
+SKILLS
+Python, Django, PostgreSQL, Git, Docker, Redis

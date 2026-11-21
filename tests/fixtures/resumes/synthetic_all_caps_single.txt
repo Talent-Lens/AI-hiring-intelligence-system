@@ -1,0 +1,14 @@
+VIKRAM
+vikram.engineer@example.com | +91 9876543210
+Bangalore, India
+
+SUMMARY
+Backend Engineer with 3 years of experience in Python, FastAPI, and Docker.
+
+EXPERIENCE
+Software Engineer - Acme Cloud (2022 - Present)
+- Built high-performance microservices using Python and FastAPI.
+- Deployed containerized applications with Docker and Kubernetes.
+
+SKILLS
+Python, FastAPI, Docker, Kubernetes, PostgreSQL, Redis

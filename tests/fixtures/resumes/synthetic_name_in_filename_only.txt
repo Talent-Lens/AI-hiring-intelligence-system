@@ -1,0 +1,13 @@
+SENIOR SOFTWARE ENGINEER
+candidate.tech@example.com | 9876543210 | Pune, India
+
+SUMMARY
+Seasoned software engineer with 5 years in Python, PostgreSQL, and AWS.
+
+EXPERIENCE
+Senior Developer - TechLabs Inc (2021 - Present)
+- Led backend development using Python and PostgreSQL.
+- Automated deployment workflows using Docker.
+
+SKILLS
+Python, PostgreSQL, Docker, Git, AWS

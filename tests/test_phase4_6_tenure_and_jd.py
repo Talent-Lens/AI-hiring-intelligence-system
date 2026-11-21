@@ -87,7 +87,7 @@ def test_tenure_frozen_reference_date(monkeypatch):
 
 def test_backend_jd_no_competency_loss():
     """All 8 concrete skills in backend_engineer.txt must end up as stated, alternative, or dropped with reason."""
-    jd_path = "data/sample_jds/backend_engineer.txt"
+    jd_path = "tests/fixtures/jds/backend_engineer.txt"
     assert os.path.exists(jd_path)
     with open(jd_path, "r", encoding="utf-8") as f:
         jd_text = f.read()

@@ -47,7 +47,7 @@ def test_overlap_matching_uses_strict_whole_token():
     CI/CD & Engineering Best Practices has alternatives: ['github actions', 'gitlab ci', 'jenkins', 'pytest'].
     It must NOT match stated 'git' because 'git' is not a whole-token alternative (only 'ci/cd' matches).
     """
-    jd_path = Path("data/sample_jds/backend_engineer.txt")
+    jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
     profile = build_deterministic_profile(jd_path.read_text(encoding="utf-8"))
     rubric = RubricBuilder.select_rubric(profile.role_family, profile.seniority, profile.title)
     merged = RubricBuilder.merge_competencies(profile.stated_competencies, rubric, profile.jd_sufficiency_score)
@@ -67,7 +67,7 @@ def test_importance_precedence_rules():
     4. A line 'Python required, SQL a plus' splits correctly (Python must, SQL nice).
     """
     # 1. backend_engineer.txt
-    p1 = build_deterministic_profile(Path("data/sample_jds/backend_engineer.txt").read_text())
+    p1 = build_deterministic_profile(Path("tests/fixtures/jds/backend_engineer.txt").read_text())
     map1 = {c.name.lower(): c.importance for c in p1.stated_competencies}
     assert map1["python"] == "must"
     assert map1["fastapi"] == "must"

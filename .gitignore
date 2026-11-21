@@ -41,8 +41,7 @@ Thumbs.db
 
 # Data files 
 
-data/*
-!data/sample_jds/
+data/
 datasets/
 
 # ML models 

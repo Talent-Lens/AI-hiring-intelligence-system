@@ -1,0 +1,14 @@
+PRIYA NAIR
+Email: priya.nair.synth@example.com | Phone: +1 (555) 019-2834 | Alt: +91 98765 43210
+Seattle, WA
+
+SUMMARY
+Machine Learning Engineer with hands-on experience in Python, PyTorch, and Docker.
+
+EXPERIENCE
+ML Engineer - Solstice Systems (Aug 2022 - Present)
+- Built and deployed machine learning pipelines using Python and PyTorch.
+- Containerized predictive models using Docker.
+
+SKILLS
+Python, PyTorch, Docker, Git, SQL

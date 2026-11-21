@@ -15,7 +15,7 @@ def test_backend_engineer_jd_importance_levels_and_context():
     - PostgreSQL, Redis must be 'standard' (weight 2.0) from line '- Experience with...'
     - Git, Docker, CI/CD must be 'standard' (weight 2.0) from line '- Solid understanding of...'
     """
-    jd_path = Path("data/sample_jds/backend_engineer.txt")
+    jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
     assert jd_path.exists()
     jd_text = jd_path.read_text(encoding="utf-8")
 
@@ -59,7 +59,7 @@ def test_backend_engineer_jd_importance_levels_and_context():
 
 def test_inferred_competencies_importance_label_is_standard():
     """Inferred competencies must use importance 'standard' instead of legacy 'preferred'."""
-    jd_path = Path("data/sample_jds/backend_engineer.txt")
+    jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
     profile = build_deterministic_profile(jd_path.read_text(encoding="utf-8"))
     rubric = RubricBuilder.select_rubric(profile.role_family, profile.seniority, profile.title)
     merged = RubricBuilder.merge_competencies(profile.stated_competencies, rubric, profile.jd_sufficiency_score)
@@ -94,7 +94,7 @@ def test_schema_importance_validator_aliases_preferred_to_standard():
 def test_overlap_flags_for_backend_and_intern_rubrics():
     """Overlap flags must correctly list stated competencies that overlap with inferred competencies."""
     # 1. Backend Engineer JD
-    jd_path = Path("data/sample_jds/backend_engineer.txt")
+    jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
     profile = build_deterministic_profile(jd_path.read_text(encoding="utf-8"))
     rubric = RubricBuilder.select_rubric(profile.role_family, profile.seniority, profile.title)
     merged = RubricBuilder.merge_competencies(profile.stated_competencies, rubric, profile.jd_sufficiency_score)

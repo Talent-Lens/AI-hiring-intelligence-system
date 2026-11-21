@@ -100,7 +100,7 @@ def run_setup_check():
     enc = tiktoken.get_encoding("cl100k_base")
 
     resume_file = ROOT_DIR / "uploads" / "Pranjal_Dalal_Resume_AgenticAI.docx"
-    jd_file = ROOT_DIR / "data" / "sample_jds" / "backend_engineer.txt"
+    jd_file = ROOT_DIR / "tests" / "fixtures" / "jds" / "backend_engineer.txt"
     prompt_file = ROOT_DIR / "prompts" / "resume_assessment_v1.txt"
 
     total_input_tokens = 0

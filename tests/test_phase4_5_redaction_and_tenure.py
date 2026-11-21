@@ -57,6 +57,77 @@ def test_pii_redaction_privacy_sweep(resume_path: Path):
     assert skill_diff == set(), f"{resume_path.name}: Skill extraction diff after redaction: {skill_diff}"
 
 
+SYNTHETIC_HEADER_CASES = [
+    {
+        "name": "all_caps_single_token",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_all_caps_single.txt",
+        "filename": "VIKRAM_Resume.txt",
+    },
+    {
+        "name": "full_name",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_full_name.txt",
+        "filename": "Rohan_Sharma_CV.txt",
+    },
+    {
+        "name": "name_with_initials",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_name_with_initials.txt",
+        "filename": "A_K_Verma_Resume.txt",
+    },
+    {
+        "name": "possessive_form",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_possessive_form.txt",
+        "filename": "Arjun_Mehta_Resume.txt",
+    },
+    {
+        "name": "name_in_filename_only",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_name_in_filename_only.txt",
+        "filename": "Devendra_Bhatnagar_Resume.txt",
+    },
+    {
+        "name": "hyperlinked_docx",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_single_column.docx",
+        "filename": "synthetic_single_column.docx",
+    },
+    {
+        "name": "international_phone",
+        "path": root_dir / "tests" / "fixtures" / "resumes" / "synthetic_international_phone.txt",
+        "filename": "Priya_Nair_Resume.txt",
+    },
+]
+
+@pytest.mark.parametrize("case", SYNTHETIC_HEADER_CASES, ids=lambda c: c["name"])
+def test_synthetic_header_redaction_privacy_sweep(case: dict):
+    """
+    Runs redaction assertions over synthetic fixtures (non-private, runnable on a clean clone):
+    (a) None of the derived candidate name tokens remain in redacted output.
+    (b) Guarded skill extractor finds identical skills before and after redaction.
+    (c) Replacing placeholders back restores original text exactly without content loss.
+    """
+    raw_text = extract_text_from_file(str(case["path"]))
+    embedded_urls = extract_hyperlinks_from_file(str(case["path"]))
+
+    redacted_text, pii_mapping = PIIRedactor.redact(
+        raw_text,
+        filename=case["filename"],
+        embedded_urls=embedded_urls
+    )
+
+    # (c) Restore check - no content dropped
+    restored = PIIRedactor.restore(redacted_text, pii_mapping)
+    assert restored == raw_text, f"{case['name']}: Text restoration mismatch!"
+
+    # (a) Name tokens sweep - 0 remaining
+    tokens = PIIRedactor.derive_name_tokens(raw_text, filename=case["filename"])
+    remaining_tokens = [t for t in tokens if t.lower() in redacted_text.lower()]
+    assert remaining_tokens == [], f"{case['name']}: Name tokens remained in redacted text: {remaining_tokens}"
+
+    # (b) Skill-set diff - must be empty
+    skills_before = set(extract_skills(raw_text))
+    skills_after = set(extract_skills(redacted_text))
+    skill_diff = skills_before.symmetric_difference(skills_after)
+    assert skill_diff == set(), f"{case['name']}: Skill extraction diff after redaction: {skill_diff}"
+
+
 def test_single_token_allcaps_name_redacted():
     """Specific regression test for single-token all-caps name like 'ARJUN'."""
     sample_text = (

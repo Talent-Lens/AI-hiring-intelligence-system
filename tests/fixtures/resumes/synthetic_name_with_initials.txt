@@ -1,0 +1,13 @@
+A. K. Verma
+ak.verma.synth@example.com | 9123456789 | Mumbai, India
+
+PROFILE
+Backend Developer specializing in Python, FastAPI, and Redis caching.
+
+EXPERIENCE
+Backend Developer - CloudSys Global (Jan 2023 - Present)
+- Engineered asynchronous endpoints using FastAPI and Python.
+- Implemented distributed caching mechanisms using Redis.
+
+SKILLS
+Python, FastAPI, Redis, Git, Linux

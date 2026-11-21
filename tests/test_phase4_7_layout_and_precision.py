@@ -118,7 +118,7 @@ def test_exact_month_dates_have_exact_tenure(monkeypatch):
 
 def test_backend_jd_sufficiency_reason_lists_all_competencies():
     """Sufficiency reason text must list all concrete tech stack matches without premature truncation."""
-    with open("data/sample_jds/backend_engineer.txt", "r", encoding="utf-8") as f:
+    with open("tests/fixtures/jds/backend_engineer.txt", "r", encoding="utf-8") as f:
         jd_text = f.read()
 
     job_data = build_job_data(jd_text)
