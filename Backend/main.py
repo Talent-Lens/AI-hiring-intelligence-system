@@ -125,15 +125,17 @@ async def resume_endpoint(request: Request):
     cand_skills = list(top_cand.get("demonstrated_skills", {}).keys()) or top_cand.get("matched_required", [])
     dynamic_q = generate_interview_question(domain, cand_skills)
 
-    return {
+    payload = {
         "results": results,
         "ranked_candidates": results,
         "top_candidate": top_cand,
         "total_candidates": len(results),
         "nlp_analysis": top_cand,
-        "question": dynamic_q,
-        "pool": pool_obj
+        "question": dynamic_q
     }
+    if pool_obj:
+        payload["pool"] = pool_obj
+    return payload
 
 @app.get("/analyze-camera/")
 @app.post("/analyze-video-interview/")

@@ -36,6 +36,22 @@ def is_llm_layer_enabled() -> bool:
     return False
 
 
+def is_decision_layer_enabled() -> bool:
+    env_flag = os.getenv("ENABLE_DECISION_LAYER")
+    if env_flag is not None:
+        return env_flag.lower() in ("true", "1", "yes")
+
+    cfg_file = ROOT_DIR / "config" / "scoring.yaml"
+    if cfg_file.exists():
+        try:
+            with open(cfg_file, "r", encoding="utf-8") as f:
+                sc_cfg = yaml.safe_load(f) or {}
+            return bool(sc_cfg.get("settings", {}).get("enable_decision_layer", True))
+        except Exception:
+            return True
+    return True
+
+
 def process_resumes(
     job_text: str = "",
     resume_files: Optional[list] = None,
@@ -55,6 +71,7 @@ def process_resumes(
     settings_cfg = scoring_cfg.get("settings", {})
     max_sync = int(settings_cfg.get("max_sync_llm_resumes", 10))
     use_fit_as_final = bool(settings_cfg.get("use_fit_score_as_final_score", False))
+    enable_decision = is_decision_layer_enabled()
 
     if use_llm is None:
         use_llm = is_llm_layer_enabled()
@@ -111,34 +128,36 @@ def process_resumes(
             )
 
             decision = None
-            if use_llm and candidate_evaluator_fn is not None and idx < max_sync:
-                try:
-                    cand_eval = candidate_evaluator_fn(raw_text, merged_competencies, jd_profile)
+            if enable_decision:
+                if use_llm and candidate_evaluator_fn is not None and idx < max_sync:
+                    try:
+                        cand_eval = candidate_evaluator_fn(raw_text, merged_competencies, jd_profile)
+                        eval_mode = getattr(cand_eval, "engine_mode", "llm")
+                        decision = build_decision(
+                            jd_profile=jd_profile,
+                            merged_competencies=merged_competencies,
+                            candidate_evaluation=cand_eval if eval_mode != "legacy" else None,
+                            resume_facts=resume_facts,
+                            legacy_result=match_result,
+                            engine_mode=eval_mode,
+                            config=scoring_cfg
+                        )
+                    except Exception as eval_err:
+                        print(f"[NLP Engine] LLM evaluation failed for {file_path}: {eval_err}. Fallback to legacy decision.")
+                        decision = None
+
+                if decision is None:
                     decision = build_decision(
                         jd_profile=jd_profile,
                         merged_competencies=merged_competencies,
-                        candidate_evaluation=cand_eval,
+                        candidate_evaluation=None,
                         resume_facts=resume_facts,
                         legacy_result=match_result,
-                        engine_mode="llm",
+                        engine_mode="legacy",
                         config=scoring_cfg
                     )
-                except Exception as eval_err:
-                    print(f"[NLP Engine] LLM evaluation failed for {file_path}: {eval_err}. Fallback to legacy decision.")
-                    decision = None
 
-            if decision is None:
-                decision = build_decision(
-                    jd_profile=jd_profile,
-                    merged_competencies=merged_competencies,
-                    candidate_evaluation=None,
-                    resume_facts=resume_facts,
-                    legacy_result=match_result,
-                    engine_mode="legacy",
-                    config=scoring_cfg
-                )
-
-            decisions.append(decision)
+                decisions.append(decision)
 
             clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
             cand_res = {
@@ -146,13 +165,14 @@ def process_resumes(
                 **match_result,
                 "total_experience": resume_data.get("total_experience", 0),
                 "skill_gap_analysis": skill_gap,
-                "candidate_insights": insights,
-                "decision": decision.model_dump()
+                "candidate_insights": insights
             }
 
-            if use_fit_as_final:
-                cand_res["legacy_final_score"] = cand_res["final_score"]
-                cand_res["final_score"] = round(decision.fit_score / 100.0, 4)
+            if enable_decision and decision is not None:
+                cand_res["decision"] = decision.model_dump()
+                if use_fit_as_final:
+                    cand_res["legacy_final_score"] = cand_res["final_score"]
+                    cand_res["final_score"] = round(decision.fit_score / 100.0, 4)
 
             results.append(cand_res)
 
@@ -178,8 +198,11 @@ def process_resumes(
         else:
             candidate["percentile"] = 100.0
 
-    pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg)
-
-    if return_pool:
-        return results, pool_summary.model_dump()
+    if enable_decision:
+        pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg)
+        if return_pool:
+            return results, pool_summary.model_dump()
+    else:
+        if return_pool:
+            return results, {}
     return results

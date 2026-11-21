@@ -770,3 +770,76 @@ def test_fastapi_endpoint_layer_off_and_health():
     response = client.post("/process", data={"job_text": "Python FastAPI backend engineer"})
     assert response.status_code == 200
     assert "error" in response.json()
+
+
+def test_concern_depth_equality_boundary(scoring_cfg):
+    """Concern depth check is strictly depth < expected_depth (depth == expected_depth does not trigger)."""
+    # For mid level, expected depth is 3.0 (good).
+    # If candidate depth is 3 (credit 0.8), depth concern must NOT trigger.
+    merged = [{"name": "python", "importance": "must", "source": "stated", "weight": 3.0}]
+    eval_item = EvaluatedCompetency(
+        name="python", source="stated", importance="must", match_level="good", depth=3,
+        evidence_quote="Built production backend services in Python",
+        quote_verified=True, quote_span=(10, 45), reasoning="Solid", verification_source="candidate_evaluator",
+        chunk_similarity=0.85, agreement="agree"
+    )
+    strengths, concerns = build_insights(merged, [eval_item], {"python": 3.0}, {"python": 0.8}, seniority="mid", config=scoring_cfg)
+    # Python at depth 3 is at expected level for mid, so no depth concern
+    assert not any(c.competency_name == "python" for c in concerns)
+
+    # But at depth 2 (transferable, credit 0.6), it must trigger concern
+    eval_item_under = EvaluatedCompetency(
+        name="python", source="stated", importance="must", match_level="transferable", depth=2,
+        evidence_quote="Built production backend services in Python",
+        quote_verified=True, quote_span=(10, 45), reasoning="Partial", verification_source="candidate_evaluator",
+        chunk_similarity=0.85, agreement="agree"
+    )
+    strengths_under, concerns_under = build_insights(merged, [eval_item_under], {"python": 3.0}, {"python": 0.6}, seniority="mid", config=scoring_cfg)
+    assert any(c.competency_name == "python" for c in concerns_under)
+
+
+def test_unsourced_or_unverified_quote_excluded_from_strengths():
+    """Quotes with verification_source=None or quote_verified=False cannot appear in strengths."""
+    eval_unverified = EvaluatedCompetency(
+        name="python", source="stated", importance="must", match_level="strong", depth=4,
+        evidence_quote="Invented claim of building giant system",
+        quote_verified=False, quote_span=(-1, -1), reasoning="Unverified", verification_source="ingest_verifier",
+        chunk_similarity=0.85, agreement="agree"
+    )
+    eval_unsourced = EvaluatedCompetency(
+        name="fastapi", source="stated", importance="must", match_level="strong", depth=4,
+        evidence_quote="Unverified claim with no verifier source",
+        quote_verified=True, quote_span=(0, 20), reasoning="Claimed verified but unsourced", verification_source=None,
+        chunk_similarity=0.85, agreement="agree"
+    )
+    strengths = select_grounded_strengths([eval_unverified, eval_unsourced])
+    # Neither should be included because unverified is False and unsourced lacks valid verification_source
+    assert not any(s.competency_name == "python" for s in strengths)
+    assert not any(s.competency_name == "fastapi" for s in strengths)
+
+
+def test_scoring_reproducibility_eval_strong_backend(scoring_cfg):
+    """Reproducibility test asserting coverage == 0.7291 and score == 79.71 for eval_strong_backend.json."""
+    from NLP_Engine.jd.jd_profile import build_deterministic_profile
+    from NLP_Engine.jd.rubric_builder import RubricBuilder
+
+    jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
+    jd_prof = build_deterministic_profile(jd_path.read_text(encoding="utf-8"))
+    rubric = RubricBuilder.select_rubric(jd_prof.role_family, jd_prof.seniority, jd_prof.title)
+    merged_comps = RubricBuilder.merge_competencies(jd_prof.stated_competencies, rubric, jd_prof.jd_sufficiency_score)
+
+    eval_path = "tests/fixtures/evaluations/eval_strong_backend.json"
+    with open(eval_path, "r", encoding="utf-8") as f:
+        cand_eval = CandidateEvaluation(**json.load(f))
+
+    scores = compute_scores(
+        candidate_eval=cand_eval,
+        merged_competencies=merged_comps,
+        resume_facts=ResumeFacts(total_experience=3.7, tenure_range=(3.7, 3.7)),
+        legacy_result={"final_score": 0.85},
+        seniority=jd_prof.seniority,
+        config=scoring_cfg
+    )
+    assert scores.coverage == 0.7291
+    assert scores.fit_score == 79.71
+

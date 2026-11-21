@@ -97,6 +97,7 @@ flags:
   min_text_length: 150 # starting value
 
 settings:
+  enable_decision_layer: true # controls whether decision layer output and pool summary are generated
   use_fit_score_as_final_score: false
   max_sync_llm_resumes: 10 # starting value
 
