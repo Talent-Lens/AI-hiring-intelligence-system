@@ -1,5 +1,28 @@
+import os
 import re
 from datetime import datetime
+from typing import Optional, List, Dict, Tuple, Any
+
+
+def get_reference_date() -> datetime:
+    """
+    Returns the reference date for tenure calculations.
+    Defaults to datetime.now(), or uses HIREVISION_REFERENCE_DATE environment
+    variable if set (e.g. '2026-11-21' or '2026-11').
+    """
+    ref_env = os.getenv("HIREVISION_REFERENCE_DATE")
+    if ref_env:
+        try:
+            parts = [int(p) for p in re.split(r'[-/]', ref_env.strip())]
+            if len(parts) >= 3:
+                return datetime(parts[0], parts[1], parts[2])
+            elif len(parts) == 2:
+                return datetime(parts[0], parts[1], 1)
+            elif len(parts) == 1:
+                return datetime(parts[0], 11, 1)
+        except Exception:
+            pass
+    return datetime.now()
 
 
 # =============================================================================
@@ -11,15 +34,15 @@ def calculate_total_experience(text: str) -> dict:
     Extracts total years of professional experience from resume text.
 
     Returns a dict:
-        {"years": float, "source": "calculated" | "claimed" | "unknown"}
+        {"years": float, "total_experience": float, "source": "calculated" | "claimed" | "none", "year_only_dates": bool}
 
     Source meanings:
         "calculated" — real date ranges found and summed (most reliable)
         "claimed"    — only an explicit "X years experience" statement found
-        "unknown"    — nothing found; returns 0.5 as a safe fallback
+        "none"       — no dated work experience found; returns 0.0
     """
 
-    current_date  = datetime.now()
+    current_date  = get_reference_date()
     current_year  = current_date.year
     current_month = current_date.month
 
@@ -33,12 +56,12 @@ def calculate_total_experience(text: str) -> dict:
     # 1. SECTION IDENTIFICATION — skip EDUCATION to avoid degree years
     # =========================================================================
     section_headers = [
-        ("EXP",      r"\b(WORK EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|EXPERIENCE)\b"),
-        ("EDU",      r"\b(EDUCATION|ACADEMIC BACKGROUND|SCHOLASTIC|ACADEMIC QUALIFICATIONS)\b"),
-        ("PROJECTS", r"\b(PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS)\b"),
-        ("SKILLS",   r"\b(SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES)\b"),
-        ("SUMMARY",  r"\b(SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE)\b"),
-        ("CERTS",    r"\b(CERTIFICATIONS?|CERTIFICATES?|TRAINING|COURSES?|LICENSES?)\b"),
+        ("EXP",      r"(?m)^[\s•\-\d\.]*(?:WORK EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|EXPERIENCE|INTERNSHIPS?|TRAINING|TRAINEESHIP|APPRENTICESHIP)\b"),
+        ("EDU",      r"(?m)^[\s•\-\d\.]*(?:EDUCATION|ACADEMIC BACKGROUND|SCHOLASTIC|ACADEMIC QUALIFICATIONS)\b"),
+        ("PROJECTS", r"(?m)^[\s•\-\d\.]*(?:PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS)\b"),
+        ("SKILLS",   r"(?m)^[\s•\-\d\.]*(?:SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES)\b"),
+        ("SUMMARY",  r"(?m)^[\s•\-\d\.]*(?:SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE)\b"),
+        ("CERTS",    r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|LICENSES?)\b"),
     ]
 
     found_headers = []
@@ -76,23 +99,45 @@ def calculate_total_experience(text: str) -> dict:
     month_num  = r"(?:0?[1-9]|1[0-2])"
     year_4     = r"(?:19|20)\d{2}"       # strict — avoids matching random numbers
 
-    opt_month  = rf"(?:(?:{month_word}|{month_num})[/\-\.\s]{{0,3}})?"
+    MONTH_MAP = {
+        "jan": 1, "january": 1,
+        "feb": 2, "february": 2,
+        "mar": 3, "march": 3,
+        "apr": 4, "april": 4,
+        "may": 5,
+        "jun": 6, "june": 6,
+        "jul": 7, "july": 7,
+        "aug": 8, "august": 8,
+        "sep": 9, "september": 9,
+        "oct": 10, "october": 10,
+        "nov": 11, "november": 11,
+        "dec": 12, "december": 12,
+    }
+
+    def parse_month(m_str: str, default: int) -> int:
+        if not m_str:
+            return default
+        m_clean = m_str.strip().lower()
+        if m_clean.isdigit():
+            val = int(m_clean)
+            return val if 1 <= val <= 12 else default
+        return MONTH_MAP.get(m_clean, default)
 
     # Separator: –, —, -, "to" (only when not "to date"), "till" (only when not "till date")
     separator = r"(?:–|—|-|\bto(?!\s+date)\b|\btill(?!\s+date)\b)"
 
-    # Pattern A — explicit separator between two dates/present
-    # Captures: (start_year, end_year, present_flag)
+    # Pattern A — captures: (sm, sy, em, ey, present_flag)
     main_pattern = (
-        rf"{opt_month}({year_4})"
+        rf"(?:(?P<sm>{month_word}|{month_num})[/\-\.\s]{{1,3}})?"
+        rf"(?P<sy>{year_4})"
         rf"\s*{separator}\s*"
-        rf"(?:{opt_month}({year_4})|({PRESENT_WORDS}))"
+        rf"(?:(?:(?P<em>{month_word}|{month_num})[/\-\.\s]{{1,3}})?(?P<ey>{year_4})|(?P<pres>{PRESENT_WORDS}))"
     )
 
     # Pattern B — "YEAR till/to date" with no dash separator (common in Indian CVs)
-    # e.g. "Apr 2018 till date", "2018 to date"
     present_only_pattern = (
-        rf"{opt_month}({year_4})\s+({PRESENT_WORDS})"
+        rf"(?:(?P<sm>{month_word}|{month_num})[/\-\.\s]{{1,3}})?"
+        rf"(?P<sy>{year_4})\s+(?P<pres>{PRESENT_WORDS})"
     )
 
     # Pattern C — apostrophe-prefixed 2-digit years: '12 to '16
@@ -104,53 +149,107 @@ def calculate_total_experience(text: str) -> dict:
     # =========================================================================
     # 3. EXTRACT DATE RANGES
     # =========================================================================
-    ranges = []
+    ranges_max = []
+    ranges_min = []
+    year_only_dates = False
 
-    def add_range(start_y: int, end_y: int, end_m: int = None):
-        """Sanity-check and append a date range."""
-        if end_m is None:
-            end_m = current_month if end_y == current_year else 12
-        if not (1950 <= start_y <= current_year):
+    def add_range(sy: int, sm_raw: Optional[str], ey: Optional[int], em_raw: Optional[str], pres: bool):
+        nonlocal year_only_dates
+        if not (1950 <= sy <= current_year + 1):
             return
-        if not (1950 <= end_y <= current_year):
+        if not pres and (not ey or not (1950 <= ey <= current_year + 1)):
             return
-        start_val = start_y * 12 + 1       # assume January start if no month given
-        end_val   = end_y * 12 + end_m
-        if start_val < end_val:
-            ranges.append((start_val, end_val))
+
+        has_sm = bool(sm_raw)
+        has_em = bool(em_raw) or pres
+
+        if not has_sm:
+            year_only_dates = True
+        if not has_em:
+            year_only_dates = True
+
+        sm_earliest = parse_month(sm_raw, default=1) if has_sm else 1
+        sm_latest = parse_month(sm_raw, default=12) if has_sm else 12
+
+        if pres:
+            ey_val = current_year
+            em_earliest = current_month
+            em_latest = current_month
+        else:
+            ey_val = ey
+            if has_em:
+                em_val = parse_month(em_raw, default=current_month if ey_val == current_year else 12)
+                em_earliest = em_val
+                em_latest = em_val
+            else:
+                em_earliest = 1
+                em_latest = current_month if ey_val == current_year else 12
+
+        # Sanity checks against current clock
+        if sy > current_year or (sy == current_year and sm_earliest > current_month):
+            return
+        if ey_val > current_year or (ey_val == current_year and em_latest > current_month):
+            ey_val = current_year
+            em_latest = current_month
+            em_earliest = min(em_earliest, current_month)
+
+        s_max = sy * 12 + sm_earliest
+        e_max = ey_val * 12 + em_latest
+        if s_max <= e_max:
+            ranges_max.append((s_max, e_max))
+
+        s_min = sy * 12 + sm_latest
+        e_min = ey_val * 12 + em_earliest
+        if s_min <= e_min:
+            ranges_min.append((s_min, e_min))
+        else:
+            min_dur = max(1, e_min - s_min + 1)
+            ranges_min.append((s_min, s_min + min_dur - 1))
 
     for tag, seg_text in segments:
         # Always skip education section — degree years cause false positives
         if tag in ("EDU", "CERTS"):
             continue
 
-        # Pattern A — main range with separator
-        for m in re.finditer(main_pattern, seg_text, re.IGNORECASE):
-            try:
-                start_y = int(m.group(1))
-                end_y   = current_year if m.group(3) else int(m.group(2))
-                end_m   = current_month if m.group(3) else None
-                add_range(start_y, end_y, end_m)
-            except Exception:
+        # Also ignore lines mentioning explicit degree / education keywords
+        for line in seg_text.splitlines():
+            line_l = line.lower()
+            if any(edu_kw in line_l for edu_kw in [
+                "bachelor", "master", "b.tech", "m.tech", "ph.d", "degree",
+                "university", "college", "school", "cgpa", "graduation"
+            ]):
                 continue
 
-        # Pattern B — "YEAR till/to date" (no dash)
-        for m in re.finditer(present_only_pattern, seg_text, re.IGNORECASE):
-            try:
-                start_y = int(m.group(1))
-                add_range(start_y, current_year, current_month)
-            except Exception:
-                continue
+            # Pattern A — main range with separator
+            for m in re.finditer(main_pattern, line, re.IGNORECASE):
+                try:
+                    sy = int(m.group("sy"))
+                    sm_raw = m.group("sm")
+                    is_pres = bool(m.group("pres"))
+                    ey = None if is_pres else int(m.group("ey"))
+                    em_raw = m.group("em")
+                    add_range(sy, sm_raw, ey, em_raw, is_pres)
+                except Exception:
+                    continue
 
-        # Pattern C — apostrophe years '12 to '16
-        for m in re.finditer(apos_pattern, seg_text, re.IGNORECASE):
-            try:
-                start_y = 2000 + int(m.group(1))
-                end_y   = current_year if m.group(3) else 2000 + int(m.group(2))
-                end_m   = current_month if m.group(3) else None
-                add_range(start_y, end_y, end_m)
-            except Exception:
-                continue
+            # Pattern B — "YEAR till/to date" (no dash)
+            for m in re.finditer(present_only_pattern, line, re.IGNORECASE):
+                try:
+                    sy = int(m.group("sy"))
+                    sm_raw = m.group("sm")
+                    add_range(sy, sm_raw, None, None, True)
+                except Exception:
+                    continue
+
+            # Pattern C — apostrophe years '12 to '16
+            for m in re.finditer(apos_pattern, line, re.IGNORECASE):
+                try:
+                    sy = 2000 + int(m.group(1))
+                    is_pres = bool(m.group(3))
+                    ey = None if is_pres else 2000 + int(m.group(2))
+                    add_range(sy, None, ey, None, is_pres)
+                except Exception:
+                    continue
 
     # =========================================================================
     # 4. EXPLICIT "X YEARS EXPERIENCE" FALLBACK
@@ -168,36 +267,98 @@ def calculate_total_experience(text: str) -> dict:
             pass
 
     # =========================================================================
-    # 5. IF NO DATE RANGES FOUND — use explicit claim or unknown fallback
+    # 5. IF NO DATE RANGES FOUND — use explicit claim or none fallback (0.0)
     # =========================================================================
-    if not ranges:
+    if not ranges_max:
         if explicit_val > 0:
-            return {"years": round(explicit_val, 1), "source": "claimed"}
-        return {"years": 0.5, "source": "unknown"}
+            exp_r = round(explicit_val, 1)
+            return {
+                "years": exp_r,
+                "total_experience": exp_r,
+                "years_min": exp_r,
+                "years_max": exp_r,
+                "tenure_range_years": [exp_r, exp_r],
+                "source": "claimed",
+                "year_only_dates": False
+            }
+        return {
+            "years": 0.0,
+            "total_experience": 0.0,
+            "years_min": 0.0,
+            "years_max": 0.0,
+            "tenure_range_years": [0.0, 0.0],
+            "source": "none",
+            "year_only_dates": False
+        }
 
     # =========================================================================
-    # 6. MERGE OVERLAPPING RANGES & SUM
+    # 6. MERGE OVERLAPPING RANGES & COMPUTE MIN, MAX, MIDPOINT
     # =========================================================================
-    ranges.sort()
-    total_months = 0
-    curr_s, curr_e = ranges[0]
-    for next_s, next_e in ranges[1:]:
-        if next_s <= curr_e:                    # overlapping — extend current
-            curr_e = max(curr_e, next_e)
-        else:                                   # gap — commit current, start new
-            total_months += (curr_e - curr_s)
-            curr_s, curr_e = next_s, next_e
-    total_months += (curr_e - curr_s)
+    def merge_and_sum_months(intervals):
+        if not intervals:
+            return 0
+        valid = [(s, e) for s, e in intervals if s <= e]
+        if not valid:
+            return len(intervals)
+        valid.sort()
+        total = 0
+        curr_s, curr_e = valid[0]
+        for next_s, next_e in valid[1:]:
+            if next_s <= curr_e:
+                curr_e = max(curr_e, next_e)
+            else:
+                total += (curr_e - curr_s + 1)
+                curr_s, curr_e = next_s, next_e
+        total += (curr_e - curr_s + 1)
+        return total
 
-    calculated_val = round(total_months / 12.0, 1)
+    total_max_months = merge_and_sum_months(ranges_max)
+    total_min_months = merge_and_sum_months(ranges_min)
 
-    if calculated_val > 0:
-        return {"years": calculated_val, "source": "calculated"}
+    years_max = round(total_max_months / 12.0, 1)
+    years_min = round(total_min_months / 12.0, 1)
+
+    if year_only_dates:
+        final_years = round((years_min + years_max) / 2.0, 1)
+    else:
+        final_years = years_max
+        years_min = final_years
+        years_max = final_years
+
+    tenure_range = [years_min, years_max]
+
+    if final_years > 0:
+        return {
+            "years": final_years,
+            "total_experience": final_years,
+            "years_min": years_min,
+            "years_max": years_max,
+            "tenure_range_years": tenure_range,
+            "source": "calculated",
+            "year_only_dates": year_only_dates
+        }
 
     if explicit_val > 0:
-        return {"years": round(explicit_val, 1), "source": "claimed"}
+        exp_r = round(explicit_val, 1)
+        return {
+            "years": exp_r,
+            "total_experience": exp_r,
+            "years_min": exp_r,
+            "years_max": exp_r,
+            "tenure_range_years": [exp_r, exp_r],
+            "source": "claimed",
+            "year_only_dates": False
+        }
 
-    return {"years": 0.5, "source": "unknown"}
+    return {
+        "years": 0.0,
+        "total_experience": 0.0,
+        "years_min": 0.0,
+        "years_max": 0.0,
+        "tenure_range_years": [0.0, 0.0],
+        "source": "none",
+        "year_only_dates": False
+    }
 
 
 # =============================================================================
@@ -210,14 +371,14 @@ def split_resume_into_sections(text: str) -> dict:
     Returns a dict mapping section tag → text content.
     """
     headers = [
-        ("EXPERIENCE",     r"\b(WORK EXPERIENCE|EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|CAREER HISTORY)\b"),
-        ("PROJECTS",       r"\b(PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS|RELEVANT PROJECTS|KEY PROJECTS)\b"),
-        ("INTERNSHIP",     r"\b(INTERNSHIP|INTERNSHIPS|TRAINEE|VOLUNTEER|VOLUNTEERING)\b"),
-        ("RESEARCH",       r"\b(RESEARCH|PUBLICATIONS|ACHIEVEMENTS|AWARDS|HONORS|HONOURS|ACCOMPLISHMENTS)\b"),
-        ("SKILLS",         r"\b(SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES|KEY COMPETENCIES|PROFICIENCIES|AREAS OF EXPERTISE)\b"),
-        ("CERTIFICATIONS", r"\b(CERTIFICATIONS?|CERTIFICATES?|COURSES?|EDUCATION|TRAINING|LICENSES?|QUALIFICATIONS?)\b"),
-        ("SUMMARY",        r"\b(SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE|PROFESSIONAL SUMMARY|PERSONAL STATEMENT)\b"),
-        ("KEYWORDS",       r"\b(KEYWORDS|TOOLS|TECHNOLOGIES|TECH STACK)\b"),
+        ("EXPERIENCE",     r"(?m)^[\s•\-\d\.]*(?:WORK EXPERIENCE|EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|CAREER HISTORY|TRAINING|TRAINEESHIP|APPRENTICESHIP)\b"),
+        ("PROJECTS",       r"(?m)^[\s•\-\d\.]*(?:PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS|RELEVANT PROJECTS|KEY PROJECTS)\b"),
+        ("INTERNSHIP",     r"(?m)^[\s•\-\d\.]*(?:INTERNSHIP|INTERNSHIPS|TRAINEE|VOLUNTEER|VOLUNTEERING)\b"),
+        ("RESEARCH",       r"(?m)^[\s•\-\d\.]*(?:RESEARCH|PUBLICATIONS|ACHIEVEMENTS|AWARDS|HONORS|HONOURS|ACCOMPLISHMENTS)\b"),
+        ("SKILLS",         r"(?m)^[\s•\-\d\.]*(?:SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES|KEY COMPETENCIES|PROFICIENCIES|AREAS OF EXPERTISE)\b"),
+        ("CERTIFICATIONS", r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|EDUCATION|LICENSES?|QUALIFICATIONS?)\b"),
+        ("SUMMARY",        r"(?m)^[\s•\-\d\.]*(?:SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE|PROFESSIONAL SUMMARY|PERSONAL STATEMENT)\b"),
+        ("KEYWORDS",       r"(?m)^[\s•\-\d\.]*(?:KEYWORDS|TOOLS|TECHNOLOGIES|TECH STACK)\b"),
     ]
 
     found_headers = []
