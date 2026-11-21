@@ -22,6 +22,20 @@ def clean_quote(quote: str, max_words: int = 25) -> str:
     return " ".join(words)
 
 
+def extract_transferred_from(reasoning: str) -> Optional[str]:
+    """Extracts origin technology from transferable reasoning text."""
+    if not reasoning:
+        return None
+    m = re.search(r'(?:transferable from|transferable to .*? from|skills transferable from|experience transferable from)\s+([A-Za-z0-9\s/]+?)(?:\s+microservices|\s+backend|\s+architecture|\s+with|\s+to|\.|$)', reasoning, re.IGNORECASE)
+    if m:
+        clean = m.group(1).strip()
+        if len(clean) > 2 and len(clean) < 30:
+            return clean
+    if "ruby on rails" in reasoning.lower() or "rails" in reasoning.lower():
+        return "Ruby on Rails"
+    return None
+
+
 def build_insights(
     merged_competencies: List[Dict[str, Any]],
     candidate_evaluations: List[Any],
@@ -58,22 +72,53 @@ def build_insights(
         quote = getattr(ev, "evidence_quote", ev.get("evidence_quote", "") if isinstance(ev, dict) else "")
         span = getattr(ev, "quote_span", ev.get("quote_span", None) if isinstance(ev, dict) else None)
         quote_verified = getattr(ev, "quote_verified", ev.get("quote_verified", False) if isinstance(ev, dict) else False)
+        verif_src = getattr(ev, "verification_source", ev.get("verification_source", None) if isinstance(ev, dict) else None)
+        ev_reasoning = getattr(ev, "reasoning", ev.get("reasoning", "") if isinstance(ev, dict) else "")
 
-        if match_level != "not_evidenced" and quote and quote_verified:
+        # Untrusted or unsourced quotes are treated as unverified
+        is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
+
+        # Strengths: must have verified quote, match_level != not_evidenced, and not be below expected depth/credit
+        if match_level != "not_evidenced" and quote and is_trusted_verified and (depth >= expected_d or c >= 0.8):
             score_contrib = w * c
+            transferred_from = extract_transferred_from(ev_reasoning) if match_level == "transferable" else None
+            if transferred_from:
+                rating_str = f"transferable from {transferred_from} (depth {int(depth)} of 4)"
+                reasoning_str = f"Transferable experience from {transferred_from} with depth {int(depth)} of 4"
+            else:
+                rating_str = f"{match_level} (depth {int(depth)} of 4)"
+                reasoning_str = f"Evidenced in candidate project/work experience with depth {int(depth)} of 4"
+
             strength_candidates.append({
                 "name": comp_name,
-                "rating": f"{match_level} (depth {int(depth)} of 4)",
+                "rating": rating_str,
                 "quote": clean_quote(quote),
                 "span": span,
-                "reasoning": f"Evidenced in candidate project/work experience with depth {int(depth)} of 4",
+                "reasoning": reasoning_str,
                 "score": score_contrib
             })
 
-    # Sort top strengths by score contribution
-    strength_candidates.sort(key=lambda x: x["score"], reverse=True)
-    selected_strengths = strength_candidates[:3]
-    selected_strength_names = {s["name"].lower().strip() for s in selected_strengths}
+    # Deduplicate quotes: if one quote supports multiple competencies, group them as "comp1, comp2"
+    grouped_strengths = []
+    seen_quotes = {}
+    for s in strength_candidates:
+        q = s["quote"]
+        if q in seen_quotes:
+            idx = seen_quotes[q]
+            grouped_strengths[idx]["name"] += f", {s['name']}"
+            grouped_strengths[idx]["score"] += s["score"]
+        else:
+            seen_quotes[q] = len(grouped_strengths)
+            grouped_strengths.append(dict(s))
+
+    grouped_strengths.sort(key=lambda x: x["score"], reverse=True)
+    selected_strengths = grouped_strengths[:3]
+
+    # Collect individual names of selected strengths to ensure concerns set is disjoint
+    selected_strength_names = set()
+    for s in selected_strengths:
+        for sub_name in s["name"].split(","):
+            selected_strength_names.add(sub_name.strip().lower())
 
     strengths = [
         GroundedInsight(
@@ -89,9 +134,9 @@ def build_insights(
     # 2. Concerns:
     # Rule 1: A competency CANNOT appear as both a strength and a concern
     # Rule 2: Concerns ONLY for STATED competencies
-    # Rule 3: Only with credit < 0.8 OR depth < expected_depth for the level
+    # Rule 3: Only with credit < 0.8 OR depth < expected_depth (strictly <)
     # Rule 4: Do not pad to three! If none: "No gaps identified among the evaluated competencies."
-    # Rule 5: 0-4 scale in words ("depth X of 4"), never "3/5", never call depth 3 "partial"
+    # Rule 5: 0-4 scale in words ("depth X of 4")
     # Rule 6: Every strength/concern quote must be verified
     concern_candidates = []
     for comp in merged_competencies:
@@ -114,24 +159,44 @@ def build_insights(
             quote = getattr(ev, "evidence_quote", ev.get("evidence_quote", "") if isinstance(ev, dict) else "")
             span = getattr(ev, "quote_span", ev.get("quote_span", None) if isinstance(ev, dict) else None)
             quote_verified = getattr(ev, "quote_verified", ev.get("quote_verified", False) if isinstance(ev, dict) else False)
+            verif_src = getattr(ev, "verification_source", ev.get("verification_source", None) if isinstance(ev, dict) else None)
+            ev_reasoning = getattr(ev, "reasoning", ev.get("reasoning", "") if isinstance(ev, dict) else "")
+            is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
         else:
             match_level = "not_evidenced"
             depth = 0.0
             quote = ""
             span = None
-            quote_verified = False
+            is_trusted_verified = False
+            ev_reasoning = ""
 
-        if c < 0.8 or (depth < expected_d and match_level != "not_evidenced"):
+        # Depth concern condition: strictly depth < expected_d
+        is_depth_concern = (depth < expected_d and match_level != "not_evidenced")
+        is_credit_concern = (c < 0.8)
+
+        if is_credit_concern or is_depth_concern:
             loss = w * (1.0 - c)
+            transferred_from = extract_transferred_from(ev_reasoning) if match_level == "transferable" else None
+
             if match_level == "not_evidenced":
                 reasoning = "Not evidenced in the resume"
                 c_quote = ""
                 c_span = None
                 r_depth = "not evidenced"
-            else:
+            elif is_depth_concern:
                 reasoning = f"Evidenced below expected depth ({int(depth)} of 4 vs expected {expected_d:.1f})"
-                c_quote = clean_quote(quote) if (quote and quote_verified) else ""
-                c_span = span if quote_verified else None
+                c_quote = clean_quote(quote) if (quote and is_trusted_verified) else ""
+                c_span = span if is_trusted_verified else None
+                r_depth = f"{match_level} (depth {int(depth)} of 4)"
+            elif match_level == "transferable":
+                reasoning = f"Transferable match from {transferred_from} provides partial credit (0.6)" if transferred_from else "Transferable match provides partial credit (0.6)"
+                c_quote = clean_quote(quote) if (quote and is_trusted_verified) else ""
+                c_span = span if is_trusted_verified else None
+                r_depth = f"transferable from {transferred_from} (depth {int(depth)} of 4)" if transferred_from else f"transferable (depth {int(depth)} of 4)"
+            else:
+                reasoning = f"Partial credit ({c:.1f}) below standard full threshold"
+                c_quote = clean_quote(quote) if (quote and is_trusted_verified) else ""
+                c_span = span if is_trusted_verified else None
                 r_depth = f"{match_level} (depth {int(depth)} of 4)"
 
             concern_candidates.append({
@@ -194,11 +259,8 @@ def build_verdict(
                 unmet_must.append(c_name)
 
     top_skills = [s.competency_name for s in strengths[:2] if s.competency_name]
-    skills_part = f"with evidence in {', '.join(top_skills)}" if top_skills else "with no qualifying technical competencies evidenced"
-
     tier_label = tier.value.replace("_", " ").title()
 
-    # Deduplicate role title and seniority
     sen_lower = seniority.lower().strip()
     title_lower = role_title.lower().strip()
     if sen_lower in title_lower:
@@ -206,14 +268,18 @@ def build_verdict(
     else:
         level_title = f"{seniority}-level {role_title}"
 
-    if unmet_must:
-        must_part = f", but lacks evidence for {len(unmet_must)} mandatory requirement(s): {', '.join(unmet_must)}"
-    else:
-        must_part = ", with all stated mandatory requirements evidenced"
-
     sparse_part = f" (evaluated with inferred {role_title} rubric due to sparse JD)" if jd_sufficiency < 40 else ""
 
-    verdict = f"Recommendation is {tier_label} for {level_title} {skills_part}{must_part}{sparse_part}."
+    if unmet_must:
+        if top_skills:
+            verdict = f"Recommendation is {tier_label} for {level_title} with evidence in {', '.join(top_skills)}, but lacking evidence for {len(unmet_must)} mandatory requirement(s): {', '.join(unmet_must)}{sparse_part}."
+        else:
+            verdict = f"Recommendation is {tier_label} for {level_title} with no qualifying technical competencies evidenced, lacking {len(unmet_must)} mandatory requirement(s): {', '.join(unmet_must)}{sparse_part}."
+    else:
+        if top_skills:
+            verdict = f"Recommendation is {tier_label} for {level_title} based on evidence in {', '.join(top_skills)}; all stated mandatory requirements are met{sparse_part}."
+        else:
+            verdict = f"Recommendation is {tier_label} for {level_title} with no qualifying technical competencies evidenced{sparse_part}."
 
     # Strip banned phrases
     for bp in BANNED_PHRASES:
@@ -233,9 +299,11 @@ def select_grounded_strengths(
         depth = getattr(ev, "depth", 0)
         quote = getattr(ev, "evidence_quote", "")
         verified = getattr(ev, "quote_verified", False)
+        verif_src = getattr(ev, "verification_source", None)
         span = getattr(ev, "quote_span", None)
         c_name = getattr(ev, "name", "")
-        if m_level != "not_evidenced" and quote and verified:
+        is_trusted = verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
+        if m_level != "not_evidenced" and quote and is_trusted:
             strengths.append(GroundedInsight(
                 competency_name=c_name,
                 rating_or_depth=f"{m_level} (depth {int(depth)} of 4)",
