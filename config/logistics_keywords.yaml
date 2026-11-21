@@ -1,0 +1,10 @@
+# config/logistics_keywords.yaml
+# Patterns and keywords that identify logistics, eligibility, location, and administrative lines.
+# These lines must be segmented out and never treated as technical competencies.
+
+logistics_patterns:
+  - '(?i)\b(location|based in|relocate|relocation|office|remote|hybrid|in-person|onsite)\b'
+  - '(?i)\b(availability|available|start date|joining date|notice period)\b'
+  - '(?i)\b(duration|full-time|part-time|internship duration|months? duration)\b'
+  - '(?i)\b(work authorization|visa|citizenship|authorized to work|eligible to work)\b'
+  - '(?i)\b(stipend|salary|compensation|benefits|dental|vision|401k|pto|paid time off)\b'

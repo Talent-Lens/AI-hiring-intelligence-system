@@ -1,0 +1,24 @@
+# config/scoring.yaml
+# Scoring weights, minimum thresholds, and evaluation guardrails
+
+thresholds:
+  min_concrete_skills_for_rule_score: 4
+  rule_score_fallback_redistribution: "semantic" # when rule score is not applicable, redistribute weight to semantic
+  evidence_similarity_min_threshold: 0.55
+  jd_sufficiency_threshold: 40 # below this threshold, match confidence is flagged as low_confidence
+  min_quote_words: 3 # reject quotes shorter than this
+  max_quote_chars: 400 # reject quotes that cover too much text
+  quote_verification_threshold: 0.70 # fuzzy match score threshold (0.0-1.0)
+  education_is_hard_default: false # whether education degree/field constraints default to hard dealbreakers
+
+weights:
+  competency_fit: 0.55
+  evidence_depth: 0.20
+  trajectory_fit: 0.15
+  legacy_signals: 0.10
+
+tiers:
+  advance: 75.0
+  consider: 55.0
+  hold: 35.0
+  not_a_fit: 0.0

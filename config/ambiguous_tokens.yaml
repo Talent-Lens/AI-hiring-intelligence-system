@@ -1,0 +1,157 @@
+# config/ambiguous_tokens.yaml
+# Ambiguous tokens that could be ordinary English words or programming technologies.
+# Each token requires specific contextual proof before being accepted as a technical skill.
+
+ambiguous_tokens:
+  go:
+    canonical: go
+    co_occur_terms:
+      - golang
+      - rust
+      - spark
+      - apache spark
+      - goroutines
+      - channels
+      - backend
+      - microservices
+      - rest
+      - api
+      - docker
+      - kubernetes
+      - python
+      - java
+      - c++
+    disallowed_contexts:
+      - go make
+      - go to
+      - go through
+      - will go
+      - on the go
+      - go and make
+      - want to go
+  make:
+    canonical: make
+    co_occur_terms:
+      - gnu make
+      - makefile
+      - cmake
+      - gcc
+      - build tool
+      - compiler
+      - ninja
+    disallowed_contexts:
+      - make a difference
+      - make an impact
+      - to make
+      - will make
+      - make sure
+      - make things
+      - make it
+  swift:
+    canonical: swift
+    co_occur_terms:
+      - ios
+      - xcode
+      - objective-c
+      - apple
+      - uikit
+      - swiftui
+      - mobile
+      - python
+      - c++
+      - go
+      - rust
+  rust:
+    canonical: rust
+    co_occur_terms:
+      - cargo
+      - memory safety
+      - systems programming
+      - c++
+      - backend
+      - webassembly
+      - wasm
+      - go
+      - spark
+      - python
+  spark:
+    canonical: spark
+    co_occur_terms:
+      - apache spark
+      - pyspark
+      - hadoop
+      - big data
+      - databricks
+      - etl
+      - data pipeline
+      - scala
+      - go
+      - rust
+  r:
+    canonical: r
+    co_occur_terms:
+      - r programming
+      - rstudio
+      - statistics
+      - ggplot
+      - dplyr
+      - machine learning
+      - python
+      - pandas
+  c:
+    canonical: c
+    co_occur_terms:
+      - c/c++
+      - c++
+      - embedded
+      - linux
+      - kernel
+      - system
+      - gcc
+      - gdb
+  express:
+    canonical: express.js
+    co_occur_terms:
+      - node
+      - node.js
+      - javascript
+      - backend
+      - rest
+      - api
+      - mongodb
+  flask:
+    canonical: flask
+    co_occur_terms:
+      - python
+      - django
+      - fastapi
+      - web
+      - api
+      - backend
+  ruby:
+    canonical: ruby
+    co_occur_terms:
+      - rails
+      - ruby on rails
+      - rspec
+      - backend
+      - gems
+  unity:
+    canonical: unity
+    co_occur_terms:
+      - unity3d
+      - game
+      - c#
+      - unreal
+      - 3d
+      - vr
+      - ar
+  bootstrap:
+    canonical: bootstrap
+    co_occur_terms:
+      - css
+      - html
+      - frontend
+      - tailwind
+      - javascript
+      - responsive

@@ -70,7 +70,15 @@ dist/
 uploads/
 samples/
 *.pdf
+!tests/fixtures/resumes/*.pdf
 Hirevision_extracted/
 scratch/
+cache/
+.pytest_cache/
+tests/baseline/
+tests/live_outputs/
+tests/live_outputs
+tests/prompt_dumps/
+tests/prompt_dumps
 
 

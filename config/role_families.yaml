@@ -1,0 +1,11 @@
+# config/role_families.yaml
+# Controlled vocabulary of engineering role families across HireVision
+
+role_families:
+  - backend
+  - frontend
+  - fullstack
+  - ml
+  - data
+  - devops
+  - general_swe

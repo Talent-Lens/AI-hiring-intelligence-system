@@ -1,0 +1,62 @@
+# config/stoplist.yaml
+# Words and phrases that must NEVER be extracted as skills (perks, benefits, generic filler)
+
+stoplist:
+  # Perks, Benefits & Insurance
+  - benefits
+  - dental
+  - dental insurance
+  - dental coverage
+  - vision insurance
+  - vision plans
+  - vision coverage
+  - health insurance
+  - medical insurance
+  - 401k
+  - 401(k)
+  - retirement
+  - paid time off
+  - pto
+  - sick leave
+  - maternity leave
+  - paternity leave
+  - wellness
+  - wellness stipend
+  - gym
+  - commuter
+  - commuter benefits
+  - stipend
+  - flexible hours
+  - flexible working
+  - equity
+  - stock options
+  - bonus
+  - perks
+  - compensation
+
+  # Generic JD filler verbs and nouns
+  - make a difference
+  - make an impact
+  - go make
+  - build
+  - work
+  - job
+  - role
+  - team
+  - projects
+  - experience
+  - years
+  - year
+  - candidate
+  - ideal candidate
+  - culture
+  - company
+  - organization
+  - environment
+  - impact
+  - passion
+  - learning
+  - excellence
+  - growth
+  - fast-paced
+  - career
