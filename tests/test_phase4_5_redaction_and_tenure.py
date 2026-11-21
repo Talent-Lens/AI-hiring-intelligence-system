@@ -17,8 +17,13 @@ UPLOADS_DIR = root_dir / "uploads"
 RESUMES = sorted([
     f for f in UPLOADS_DIR.iterdir()
     if f.suffix.lower() in [".pdf", ".docx"]
-])
+]) if UPLOADS_DIR.exists() else []
 
+if not RESUMES:
+    # Fallback placeholder so pytest test collection succeeds on a fresh clone
+    RESUMES = [root_dir / "tests" / "fixtures" / "resumes" / "synthetic_single_column.pdf"]
+
+@pytest.mark.private
 @pytest.mark.parametrize("resume_path", RESUMES, ids=lambda p: p.name)
 def test_pii_redaction_privacy_sweep(resume_path: Path):
     """

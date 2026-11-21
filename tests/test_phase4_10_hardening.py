@@ -30,13 +30,14 @@ def test_system_prompt_has_zero_contamination_with_repo_resumes():
 
     uploads_dir = Path("uploads")
     violations = []
-    for f in uploads_dir.iterdir():
-        if f.is_file() and f.suffix.lower() in (".pdf", ".docx", ".txt"):
-            resume_text = extract_text_from_file(str(f))
-            res_6grams = get_word_n_grams(resume_text, 6)
-            overlap = prompt_6grams.intersection(res_6grams)
-            if overlap:
-                violations.append((f.name, overlap))
+    if uploads_dir.exists():
+        for f in uploads_dir.iterdir():
+            if f.is_file() and f.suffix.lower() in (".pdf", ".docx", ".txt"):
+                resume_text = extract_text_from_file(str(f))
+                res_6grams = get_word_n_grams(resume_text, 6)
+                overlap = prompt_6grams.intersection(res_6grams)
+                if overlap:
+                    violations.append((f.name, overlap))
 
     assert len(violations) == 0, f"Found few-shot contamination overlaps: {violations}"
 
