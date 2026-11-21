@@ -81,5 +81,6 @@ tests/live_outputs
 tests/prompt_dumps/
 tests/prompt_dumps
 tests/private_expectations.json
+tests/private_tenure_golden.json
 
 

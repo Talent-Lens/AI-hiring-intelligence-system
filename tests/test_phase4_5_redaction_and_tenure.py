@@ -160,3 +160,33 @@ def test_tenure_calculation_full_month_and_present():
     assert res["years"] >= 0.6
     assert "total_experience" in res
     assert res["total_experience"] == res["years"]
+
+
+def test_private_resumes_tenure_matches_local_golden():
+    """
+    Verifies that private resumes in uploads/ reproduce tenure expectations
+    stored in the local, gitignored tests/private_tenure_golden.json.
+    Skips cleanly on clean clone environments where uploads/ or the golden file is absent.
+    """
+    import json
+    from pathlib import Path
+    root_dir = Path(__file__).resolve().parent.parent
+    uploads_dir = root_dir / "uploads"
+    golden_path = root_dir / "tests" / "private_tenure_golden.json"
+
+    if not uploads_dir.exists() or not golden_path.exists():
+        pytest.skip("Private resumes or tests/private_tenure_golden.json not present in clean clone environment.")
+
+    golden_data = json.loads(golden_path.read_text(encoding="utf-8"))
+    if not golden_data:
+        pytest.skip("Local tenure golden is empty.")
+
+    for filename, expected in golden_data.items():
+        file_path = uploads_dir / filename
+        if not file_path.exists():
+            continue
+        raw_text = extract_text_from_file(str(file_path))
+        calc = calculate_total_experience(raw_text)
+        assert calc.get("years") == expected["years"], f"{filename}: expected {expected['years']} yrs, got {calc.get('years')}"
+        assert calc.get("source") == expected["source"], f"{filename}: expected source {expected['source']}, got {calc.get('source')}"
+
