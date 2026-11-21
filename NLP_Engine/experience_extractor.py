@@ -151,6 +151,7 @@ def calculate_total_experience(text: str) -> dict:
     # =========================================================================
     ranges_max = []
     ranges_min = []
+    matched_date_strings = []
     year_only_dates = False
 
     def add_range(sy: int, sm_raw: Optional[str], ey: Optional[int], em_raw: Optional[str], pres: bool):
@@ -229,6 +230,7 @@ def calculate_total_experience(text: str) -> dict:
                     ey = None if is_pres else int(m.group("ey"))
                     em_raw = m.group("em")
                     add_range(sy, sm_raw, ey, em_raw, is_pres)
+                    matched_date_strings.append(m.group(0).strip())
                 except Exception:
                     continue
 
@@ -238,6 +240,7 @@ def calculate_total_experience(text: str) -> dict:
                     sy = int(m.group("sy"))
                     sm_raw = m.group("sm")
                     add_range(sy, sm_raw, None, None, True)
+                    matched_date_strings.append(m.group(0).strip())
                 except Exception:
                     continue
 
@@ -248,6 +251,7 @@ def calculate_total_experience(text: str) -> dict:
                     is_pres = bool(m.group(3))
                     ey = None if is_pres else 2000 + int(m.group(2))
                     add_range(sy, None, ey, None, is_pres)
+                    matched_date_strings.append(m.group(0).strip())
                 except Exception:
                     continue
 
@@ -335,7 +339,8 @@ def calculate_total_experience(text: str) -> dict:
             "years_max": years_max,
             "tenure_range_years": tenure_range,
             "source": "calculated",
-            "year_only_dates": year_only_dates
+            "year_only_dates": year_only_dates,
+            "date_strings": matched_date_strings
         }
 
     if explicit_val > 0:
@@ -347,8 +352,19 @@ def calculate_total_experience(text: str) -> dict:
             "years_max": exp_r,
             "tenure_range_years": [exp_r, exp_r],
             "source": "claimed",
-            "year_only_dates": False
+            "year_only_dates": False,
+            "date_strings": [explicit_match.group(0).strip()] if explicit_match else []
         }
+    return {
+        "years": 0.0,
+        "total_experience": 0.0,
+        "years_min": 0.0,
+        "years_max": 0.0,
+        "tenure_range_years": [0.0, 0.0],
+        "source": "none",
+        "year_only_dates": False,
+        "date_strings": []
+    }
 
     return {
         "years": 0.0,
