@@ -1,0 +1,8 @@
+Backend Software Engineer
+Responsibilities:
+- Design, develop, and scale REST APIs and microservices
+- Optimize database queries and schema designs
+Requirements:
+- Strong proficiency in Python, FastAPI, and Django
+- Experience with PostgreSQL, Redis, and message queues
+- Solid understanding of Git, Docker, and CI/CD pipelines

@@ -1,0 +1,8 @@
+Machine Learning Engineer
+Responsibilities:
+- Build and optimize deep learning and NLP models
+- Deploy models using Docker, Kubernetes, and AWS infrastructure
+Requirements:
+- Hands-on experience with Python, PyTorch, and TensorFlow
+- Strong foundation in scikit-learn, SQL, and data pipelines
+- Experience with large language models (LLMs) and computer vision

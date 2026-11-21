@@ -1,0 +1,11 @@
+Software Engineering Intern
+About the role:
+Join our engineering team for a 6-month internship. You will go make a real difference building user-facing products. We offer top tier benefits, full dental coverage, vision insurance, wellness stipends, and commuter benefits.
+Responsibilities:
+- Collaborate with engineers to design, build, and deploy web services
+- Write clean and maintainable code
+Requirements:
+- Pursuing a Bachelor's or Master's degree in Computer Science or related field
+- Basic understanding of programming concepts
+- Location: Remote or Bangalore office
+- Availability: Must be available full-time for 6 months
