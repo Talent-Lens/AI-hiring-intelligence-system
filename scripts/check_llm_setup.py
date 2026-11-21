@@ -99,7 +99,7 @@ def run_setup_check():
     print("\n[4. Full Assembled Prompt Verification & Token Sizing]")
     enc = tiktoken.get_encoding("cl100k_base")
 
-    resume_file = ROOT_DIR / "uploads" / "Pranjal_Dalal_Resume_AgenticAI.docx"
+    resume_file = ROOT_DIR / "tests" / "fixtures" / "resumes" / "synthetic_single_column.pdf"
     jd_file = ROOT_DIR / "tests" / "fixtures" / "jds" / "backend_engineer.txt"
     prompt_file = ROOT_DIR / "prompts" / "resume_assessment_v1.txt"
 

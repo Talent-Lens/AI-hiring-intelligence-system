@@ -80,5 +80,6 @@ tests/live_outputs/
 tests/live_outputs
 tests/prompt_dumps/
 tests/prompt_dumps
+tests/private_expectations.json
 
 

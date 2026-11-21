@@ -24,7 +24,7 @@ if not RESUMES:
     RESUMES = [root_dir / "tests" / "fixtures" / "resumes" / "synthetic_single_column.pdf"]
 
 @pytest.mark.private
-@pytest.mark.parametrize("resume_path", RESUMES, ids=lambda p: p.name)
+@pytest.mark.parametrize("resume_path", RESUMES, ids=lambda p: f"private_resume_{RESUMES.index(p)+1:02d}")
 def test_pii_redaction_privacy_sweep(resume_path: Path):
     """
     Tests for every repo resume:
