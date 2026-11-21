@@ -144,7 +144,7 @@ async def analyze_video_interview_endpoint(request: Request):
     audio_file = form.get("audio")
     spoken_text = form.get("spoken_text", "")
     duration = int(form.get("duration", 15))
-    resume_score = float(form.get("resume_score", 0.75))
+    resume_score = max(0.0, min(1.0, float(form.get("resume_score", 0.75))))
     question_text = str(form.get("question_text", "Describe a technical challenge you solved."))
 
     audio_path = None
@@ -202,7 +202,7 @@ async def analyze_video_interview_endpoint(request: Request):
 @app.post("/final-score/")
 async def final_score(nlp_score: float, confidence_score: float, spoken_score: Optional[float] = 0.75):
     res = calculate_multifactor_verdict(
-        resume_nlp_score=nlp_score,
+        resume_nlp_score=max(0.0, min(1.0, float(nlp_score))),
         spoken_answer_score=spoken_score,
         visual_confidence_score=confidence_score
     )

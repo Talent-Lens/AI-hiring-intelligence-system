@@ -175,8 +175,7 @@ def match_resume_to_job(
     semantic_score = compute_semantic_score(job_text, resume_text)
 
     # 3️⃣ Hybrid Base Score
-    base_score = (semantic_weight * semantic_score) + \
-                 (rule_weight * rule_score)
+    base_score = min(1.0, max(0.0, (semantic_weight * semantic_score) + (rule_weight * rule_score)))
 
     # ---------------- EXPERIENCE BONUS ----------------
     experience = resume_data.get("total_experience", 0)
@@ -203,7 +202,7 @@ def match_resume_to_job(
     else:
         experience_bonus = 0.0
 
-    pre_penalty_score = base_score + experience_bonus
+    pre_penalty_score = min(1.0, max(0.0, base_score + experience_bonus))
 
     # ---------------- MANDATORY SKILL LOGIC ----------------
     mandatory_skills = [
@@ -218,7 +217,7 @@ def match_resume_to_job(
 
     # Mandatory Match Bonus
     if mandatory_skills and len(mandatory_missing) == 0:
-        pre_penalty_score += 0.05
+        pre_penalty_score = min(1.0, max(0.0, pre_penalty_score + 0.05))
 
     # ---------------- TIERED PENALTY SYSTEM ----------------
     penalty_multiplier = 1.0
@@ -236,7 +235,7 @@ def match_resume_to_job(
     if rule_score < 0.20 and semantic_score > 0.30 and rule_score_applicable:
         penalty_multiplier = max(penalty_multiplier, 0.75)
 
-    final_score = (pre_penalty_score * penalty_multiplier)
+    final_score = min(1.0, max(0.0, pre_penalty_score * penalty_multiplier))
 
     # ---------------- MATCH CATEGORY ----------------
     if final_score >= 0.75:
