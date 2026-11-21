@@ -41,6 +41,11 @@ def serve_frontend():
         "Expires": "0"
     })
 
+@app.get("/health")
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok"}
+
 # Mount static files
 os.makedirs("static", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -106,7 +111,11 @@ async def resume_endpoint(request: Request):
         return {"error": "No valid resume files processed."}
 
     # Process all resumes through upgraded NLP Engine
-    results = process_resumes(job_text, saved_paths)
+    res_data = process_resumes(job_text, saved_paths, return_pool=True)
+    if isinstance(res_data, tuple):
+        results, pool_obj = res_data
+    else:
+        results, pool_obj = res_data, {}
 
     if not results:
         return {"error": "Resume processing failed"}
@@ -122,7 +131,8 @@ async def resume_endpoint(request: Request):
         "top_candidate": top_cand,
         "total_candidates": len(results),
         "nlp_analysis": top_cand,
-        "question": dynamic_q
+        "question": dynamic_q,
+        "pool": pool_obj
     }
 
 @app.get("/analyze-camera/")

@@ -172,7 +172,7 @@ def extract_eligibility_constraints(logistics_lines: List[str], jd_text: str = "
         if not line_clean:
             continue
 
-        is_explicit_hard = bool(re.search(r'\b(must|only|required|mandatory|strictly)\b', line_lower))
+        is_explicit_hard = bool(re.search(r'\b(must|only|required|mandatory|strictly|apply only if)\b', line_lower))
 
         # 1. Education (degree / field)
         if re.search(r'\b(pursuing a|bachelor|master|ph\.?d|degree in|b\.tech|m\.tech|bs in|ms in)\b', line_lower):

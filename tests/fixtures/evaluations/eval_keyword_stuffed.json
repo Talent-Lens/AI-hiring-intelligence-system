@@ -1,0 +1,149 @@
+{
+  "filename_or_id": "synthetic_keyword_stuffed.pdf",
+  "engine_mode": "llm",
+  "resume_profile": {
+    "education": ["Computer Science, Online Course (2024)"],
+    "roles": [],
+    "projects": [],
+    "technologies": ["Python", "FastAPI", "Django", "PostgreSQL", "Redis", "Docker", "Git", "CI/CD", "AWS", "Kubernetes", "Kafka", "GraphQL", "React", "Node", "Java"],
+    "level_signals": ["Self-directed learner"],
+    "stated_availability": null,
+    "stated_location": null
+  },
+  "competency_evaluations": [
+    {
+      "name": "Python",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "partial",
+      "depth": 1,
+      "evidence_quote": "Skills: Python, FastAPI, Django, PostgreSQL, Redis, Docker, Git, CI/CD",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "Keyword mention in skills block without project proof or work experience.",
+      "chunk_similarity": 0.42,
+      "agreement": "disagree",
+      "jd_context": "Strong proficiency in Python",
+      "overlaps_with": []
+    },
+    {
+      "name": "FastAPI",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "partial",
+      "depth": 1,
+      "evidence_quote": "FastAPI listed in skills summary",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "Mentioned only in list of technologies; zero code or execution proof.",
+      "chunk_similarity": 0.38,
+      "agreement": "disagree",
+      "jd_context": "FastAPI or Django",
+      "overlaps_with": []
+    },
+    {
+      "name": "Django",
+      "source": "stated",
+      "importance": "must",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "No demonstrated project or role using Django.",
+      "chunk_similarity": 0.30,
+      "agreement": "agree",
+      "jd_context": "FastAPI or Django",
+      "overlaps_with": []
+    },
+    {
+      "name": "PostgreSQL",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 1,
+      "evidence_quote": "Familiar with PostgreSQL",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "Only superficial familiarity claimed without schema design or queries.",
+      "chunk_similarity": 0.35,
+      "agreement": "disagree",
+      "jd_context": "PostgreSQL database experience",
+      "overlaps_with": []
+    },
+    {
+      "name": "Redis",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "Not evidenced beyond list token.",
+      "chunk_similarity": 0.28,
+      "agreement": "agree",
+      "jd_context": "Redis caching",
+      "overlaps_with": []
+    },
+    {
+      "name": "Docker",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 1,
+      "evidence_quote": "Exposure to Docker",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "No Dockerfile creation, compose or container deployment evidenced.",
+      "chunk_similarity": 0.32,
+      "agreement": "disagree",
+      "jd_context": "Docker containerization",
+      "overlaps_with": []
+    },
+    {
+      "name": "Git",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 1,
+      "evidence_quote": "Basic Git commands",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "Basic command knowledge without team branching proof.",
+      "chunk_similarity": 0.40,
+      "agreement": "disagree",
+      "jd_context": "Git version control",
+      "overlaps_with": []
+    },
+    {
+      "name": "CI/CD",
+      "source": "stated",
+      "importance": "standard",
+      "match_level": "not_evidenced",
+      "depth": 0,
+      "evidence_quote": "",
+      "quote_verified": false,
+      "quote_span": [0, 0],
+      "reasoning": "No CI/CD pipeline experience found.",
+      "chunk_similarity": 0.25,
+      "agreement": "agree",
+      "jd_context": "CI/CD pipelines",
+      "overlaps_with": []
+    }
+  ],
+  "confidence_inputs": {
+    "jd_sufficiency": 90,
+    "verification_pass_rate": 0.0,
+    "legacy_agreement_rate": 0.25,
+    "resume_word_count": 85,
+    "sections_found": ["skills"]
+  },
+  "flags": {
+    "unverified_claims": true,
+    "keyword_heavy": true
+  },
+  "usage": {
+    "total_tokens": 1050
+  }
+}

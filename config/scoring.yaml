@@ -1,24 +1,102 @@
 # config/scoring.yaml
 # Scoring weights, minimum thresholds, and evaluation guardrails
+# Note: All numerical parameters below are STARTING VALUES for Phase 5A calibration
+
+scoring_version: "1.0.0"
 
 thresholds:
-  min_concrete_skills_for_rule_score: 4
-  rule_score_fallback_redistribution: "semantic" # when rule score is not applicable, redistribute weight to semantic
-  evidence_similarity_min_threshold: 0.55
-  jd_sufficiency_threshold: 40 # below this threshold, match confidence is flagged as low_confidence
-  min_quote_words: 3 # reject quotes shorter than this
-  max_quote_chars: 400 # reject quotes that cover too much text
-  quote_verification_threshold: 0.70 # fuzzy match score threshold (0.0-1.0)
-  education_is_hard_default: false # whether education degree/field constraints default to hard dealbreakers
+  min_concrete_skills_for_rule_score: 4 # starting value
+  rule_score_fallback_redistribution: "semantic"
+  evidence_similarity_min_threshold: 0.55 # starting value
+  jd_sufficiency_threshold: 40 # starting value
+  min_quote_words: 3 # starting value
+  max_quote_chars: 400 # starting value
+  quote_verification_threshold: 0.70 # starting value
+  education_is_hard_default: false
 
-weights:
-  competency_fit: 0.55
-  evidence_depth: 0.20
-  trajectory_fit: 0.15
-  legacy_signals: 0.10
+# Component weights in fit_score (must sum to 1.0)
+component_weights:
+  coverage: 0.55 # starting value
+  depth_quality: 0.20 # starting value
+  level_fit: 0.15 # starting value
+  legacy_signal: 0.10 # starting value
 
-tiers:
-  advance: 75.0
-  consider: 55.0
-  hold: 35.0
-  not_a_fit: 0.0
+# Recommendation tier cutoffs (must be ordered descending)
+tier_cutoffs:
+  advance: 75.0 # starting value
+  consider: 55.0 # starting value
+  hold: 40.0 # starting value
+  not_a_fit: 0.0 # starting value
+
+caps:
+  must_have_unmet_threshold: 2 # starting value (if 2+ stated must-haves not evidenced, cap at hold)
+  must_have_unmet_cap: "hold" # starting value
+  legacy_mode_tier_cap: "consider" # starting value
+  sparse_jd_sufficiency_threshold: 40 # starting value (caps confidence at medium)
+  sparse_jd_confidence_cap: "medium" # starting value
+
+match_credit:
+  strong: 1.0 # starting value
+  good: 0.8 # starting value
+  transferable: 0.6 # starting value
+  partial: 0.4 # starting value
+  not_evidenced: 0.0 # starting value
+
+overlap_discount: 0.5 # starting value (multiplied into inferred competency weight when overlaps_with non-empty)
+
+expected_depth:
+  intern: 2.5 # starting value
+  entry: 2.5 # starting value
+  mid: 3.0 # starting value
+  senior: 3.5 # starting value
+  lead: 4.0 # starting value
+
+min_tenure_years:
+  intern: 0.0 # starting value
+  entry: 0.5 # starting value
+  mid: 2.0 # starting value
+  senior: 5.0 # starting value
+  lead: 7.0 # starting value
+
+level_fit:
+  floor_for_intern_entry: 0.6 # starting value
+  min_depth_for_floor: 2.0 # starting value
+  overqualified_multiplier: 2.5 # starting value
+
+legacy_signal:
+  clip_range: [0.3, 0.8] # starting value
+  use_whole_document_semantic_score: false # starting value
+
+confidence:
+  weights:
+    jd_sufficiency: 0.30 # starting value
+    verification_pass_rate: 0.30 # starting value
+    legacy_agreement_rate: 0.20 # starting value
+    resume_completeness: 0.20 # starting value
+  cutoffs:
+    high: 0.75 # starting value
+    medium: 0.50 # starting value
+    low: 0.0 # starting value
+  near_miss_margin: 5.0 # starting value
+
+flags:
+  unverified_claims_threshold: 2 # starting value
+  thin_evidence_depth_threshold: 1 # starting value
+  thin_evidence_share_threshold: 0.50 # starting value
+  thin_evidence_min_skills: 5 # starting value
+  min_text_length: 150 # starting value
+
+settings:
+  use_fit_score_as_final_score: false
+  max_sync_llm_resumes: 10 # starting value
+
+location_aliases:
+  bengaluru: ["bangalore", "blr", "bengaluru"]
+  mumbai: ["bombay", "mumbai"]
+  delhi: ["new delhi", "ncr", "delhi", "gurugram", "gurgaon", "noida"]
+  hyderabad: ["hyderabad", "hyd"]
+  pune: ["pune"]
+  chennai: ["madras", "chennai"]
+  san francisco: ["sf", "bay area", "san francisco"]
+  new york: ["nyc", "new york", "ny"]
+  seattle: ["seattle", "wa"]

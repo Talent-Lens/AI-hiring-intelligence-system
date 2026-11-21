@@ -1,0 +1,112 @@
+{
+  "filename_or_id": "synthetic_intern_projects.pdf",
+  "engine_mode": "llm",
+  "resume_profile": {
+    "education": ["B.Tech in Computer Science, State Technical University (Graduating May 2027)"],
+    "roles": [],
+    "projects": [
+      {
+        "name": "Smart Campus Lost & Found System",
+        "technologies": ["Python", "FastAPI", "SQLite", "Git"],
+        "description": "Full-stack web application serving 1,500 active campus students with OAuth login, real-time item claiming, and automated email alerts."
+      },
+      {
+        "name": "Algorithmic Code Visualizer",
+        "technologies": ["Python", "Algorithms", "Data Structures", "Docker"],
+        "description": "Interactive visualizer for graph traversal and dynamic programming algorithms with Dockerized deployment."
+      }
+    ],
+    "technologies": ["Python", "FastAPI", "SQLite", "Git", "Algorithms", "Data Structures", "Docker"],
+    "level_signals": ["College ACM Club Lead", "Hackathon Finalist"],
+    "stated_availability": "Available full-time, onsite in Bengaluru, Jan-Jun 2027",
+    "stated_location": "Bengaluru, India"
+  },
+  "competency_evaluations": [
+    {
+      "name": "Data Structures & Algorithms",
+      "source": "inferred",
+      "importance": "must",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Implemented custom graph traversal and dynamic programming visualizer with sub-second execution",
+      "quote_verified": true,
+      "quote_span": [320, 420],
+      "reasoning": "Strong academic and project demonstration of core data structures.",
+      "chunk_similarity": 0.82,
+      "agreement": "agree",
+      "jd_context": "Core computer science fundamentals",
+      "overlaps_with": []
+    },
+    {
+      "name": "Programming Fundamentals",
+      "source": "inferred",
+      "importance": "must",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Full-stack web application serving 1,500 active campus students with OAuth login and automated email alerts",
+      "quote_verified": true,
+      "quote_span": [110, 215],
+      "reasoning": "Real working project serving active campus users with modular code structure.",
+      "chunk_similarity": 0.84,
+      "agreement": "agree",
+      "jd_context": "Clean code and engineering fundamentals",
+      "overlaps_with": []
+    },
+    {
+      "name": "Real Projects & Applied Development",
+      "source": "inferred",
+      "importance": "standard",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Architected REST endpoints in FastAPI with SQLite database backend and automated test suite",
+      "quote_verified": true,
+      "quote_span": [220, 315],
+      "reasoning": "Demonstrated REST API creation and integration in real project.",
+      "chunk_similarity": 0.79,
+      "agreement": "agree",
+      "jd_context": "Web and API development",
+      "overlaps_with": ["fastapi"]
+    },
+    {
+      "name": "Version Control (Git)",
+      "source": "inferred",
+      "importance": "standard",
+      "match_level": "partial",
+      "depth": 2,
+      "evidence_quote": "Collaborated with 3 student developers using Git feature branches and pull request code reviews",
+      "quote_verified": true,
+      "quote_span": [430, 525],
+      "reasoning": "Basic collaborative Git workflow in student group projects.",
+      "chunk_similarity": 0.76,
+      "agreement": "agree",
+      "jd_context": "Git and team collaboration",
+      "overlaps_with": ["git"]
+    },
+    {
+      "name": "Problem Solving & Learning Velocity",
+      "source": "inferred",
+      "importance": "must",
+      "match_level": "good",
+      "depth": 3,
+      "evidence_quote": "Solved 300+ algorithmic problems across competitive coding platforms",
+      "quote_verified": true,
+      "quote_span": [530, 605],
+      "reasoning": "Consistent problem-solving track record and hackathon finalist recognition.",
+      "chunk_similarity": 0.81,
+      "agreement": "agree",
+      "jd_context": "Analytical problem solving",
+      "overlaps_with": []
+    }
+  ],
+  "confidence_inputs": {
+    "jd_sufficiency": 20,
+    "verification_pass_rate": 1.0,
+    "legacy_agreement_rate": 0.85,
+    "resume_word_count": 320,
+    "sections_found": ["education", "projects", "skills"]
+  },
+  "flags": {},
+  "usage": {
+    "total_tokens": 1280
+  }
+}
