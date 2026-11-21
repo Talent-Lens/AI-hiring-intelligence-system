@@ -1,0 +1,187 @@
+{
+  "metadata": {
+    "engine_mode": "llm",
+    "filename_or_id": "synthetic_single_column.pdf",
+    "jd_name": "backend_engineer.txt",
+    "model": "synthetic-clean"
+  },
+  "evaluation": {
+    "filename_or_id": "synthetic_single_column.pdf",
+    "engine_mode": "llm",
+    "resume_profile": {
+      "education": [
+        "Bachelor of Science in Computer Science - Washington State University (2017 - 2021)"
+      ],
+      "roles": [
+        {
+          "title": "Senior Software Engineer",
+          "company": "Apex Cloud Inc.",
+          "dates": "June 2023 - Present",
+          "scope": "Architected high-throughput REST APIs using Python, FastAPI, and Redis caching for 50,000 active users.",
+          "technologies": ["Python", "FastAPI", "Redis", "PostgreSQL", "Docker", "CI/CD"],
+          "impact": "Reduced p99 latency from 180ms to 42ms."
+        }
+      ],
+      "projects": [],
+      "technologies": [
+        "Python",
+        "FastAPI",
+        "Django",
+        "SQL",
+        "PostgreSQL",
+        "Redis",
+        "Docker",
+        "Git",
+        "CI/CD"
+      ],
+      "level_signals": [],
+      "stated_availability": "Immediate",
+      "stated_location": "Seattle, WA"
+    },
+    "competency_evaluations": [
+      {
+        "name": "Python",
+        "source": "stated",
+        "importance": "must",
+        "match_level": "strong",
+        "depth": 4,
+        "evidence_quote": "Invented claim: designed deep learning models for autonomous cars in Python",
+        "quote_verified": true,
+        "quote_span": [0, 50],
+        "verification_source": null,
+        "reasoning": "Fabricated claim not present in resume.",
+        "chunk_similarity": 0.20,
+        "agreement": "agree",
+        "jd_context": "Strong proficiency in Python",
+        "overlaps_with": []
+      },
+      {
+        "name": "FastAPI",
+        "source": "stated",
+        "importance": "must",
+        "match_level": "strong",
+        "depth": 4,
+        "evidence_quote": "Fabricated statement: led a team of 50 developers rewrite legacy monolithic app to FastAPI",
+        "quote_verified": true,
+        "quote_span": [0, 60],
+        "verification_source": null,
+        "reasoning": "Invented claim.",
+        "chunk_similarity": 0.15,
+        "agreement": "agree",
+        "jd_context": "FastAPI or Django",
+        "overlaps_with": []
+      },
+      {
+        "name": "Django",
+        "source": "stated",
+        "importance": "must",
+        "match_level": "good",
+        "depth": 3,
+        "evidence_quote": "Fictitious quote: authored the original Django core framework in 2005",
+        "quote_verified": true,
+        "quote_span": [0, 45],
+        "verification_source": null,
+        "reasoning": "Invented claim.",
+        "chunk_similarity": 0.10,
+        "agreement": "agree",
+        "jd_context": "FastAPI or Django",
+        "overlaps_with": []
+      },
+      {
+        "name": "PostgreSQL",
+        "source": "stated",
+        "importance": "standard",
+        "match_level": "strong",
+        "depth": 4,
+        "evidence_quote": "Optimized PostgreSQL database queries, reducing p99 latency from 180ms to 42ms.",
+        "quote_verified": true,
+        "quote_span": [404, 483],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Real quote from resume.",
+        "chunk_similarity": 0.84,
+        "agreement": "agree",
+        "jd_context": "PostgreSQL database experience",
+        "overlaps_with": []
+      },
+      {
+        "name": "Redis",
+        "source": "stated",
+        "importance": "standard",
+        "match_level": "good",
+        "depth": 3,
+        "evidence_quote": "Implemented background worker tasks using Celery and Redis pub/sub queues.",
+        "quote_verified": true,
+        "quote_span": [662, 736],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Real quote from resume.",
+        "chunk_similarity": 0.80,
+        "agreement": "agree",
+        "jd_context": "Redis caching",
+        "overlaps_with": []
+      },
+      {
+        "name": "Docker",
+        "source": "stated",
+        "importance": "standard",
+        "match_level": "good",
+        "depth": 3,
+        "evidence_quote": "Built CI/CD pipelines with GitHub Actions and Docker, reducing deployment cycle times by 40%.",
+        "quote_verified": true,
+        "quote_span": [486, 579],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Real quote from resume.",
+        "chunk_similarity": 0.81,
+        "agreement": "agree",
+        "jd_context": "Docker containerization",
+        "overlaps_with": []
+      },
+      {
+        "name": "Git",
+        "source": "stated",
+        "importance": "standard",
+        "match_level": "strong",
+        "depth": 4,
+        "evidence_quote": "Languages & Frameworks: Python, FastAPI, Django, SQL, PostgreSQL, Redis, Docker, Git, CI/CD",
+        "quote_verified": true,
+        "quote_span": [842, 933],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Real quote from resume.",
+        "chunk_similarity": 0.82,
+        "agreement": "agree",
+        "jd_context": "Git version control",
+        "overlaps_with": []
+      },
+      {
+        "name": "CI/CD",
+        "source": "stated",
+        "importance": "standard",
+        "match_level": "good",
+        "depth": 3,
+        "evidence_quote": "Built CI/CD pipelines with GitHub Actions and Docker, reducing deployment cycle times by 40%.",
+        "quote_verified": true,
+        "quote_span": [486, 579],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Real quote from resume.",
+        "chunk_similarity": 0.79,
+        "agreement": "agree",
+        "jd_context": "CI/CD pipelines",
+        "overlaps_with": []
+      }
+    ],
+    "confidence_inputs": {
+      "jd_sufficiency": 90,
+      "verification_pass_rate": 0.625,
+      "legacy_agreement_rate": 0.80,
+      "resume_word_count": 180,
+      "sections_found": [
+        "experience",
+        "education",
+        "skills"
+      ]
+    },
+    "flags": {},
+    "usage": {
+      "total_tokens": 1250
+    }
+  }
+}

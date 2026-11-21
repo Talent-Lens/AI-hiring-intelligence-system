@@ -312,6 +312,7 @@ def evaluate_candidate(
                 evidence_quote=eval_item.evidence_quote if eval_item.match_level != "not_evidenced" else "",
                 quote_verified=quote_verified,
                 quote_span=quote_span,
+                verification_source="candidate_evaluator" if quote_verified else None,
                 reasoning=eval_item.reasoning,
                 chunk_similarity=c_sim,
                 agreement=agreement_flag,

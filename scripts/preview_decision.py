@@ -138,6 +138,29 @@ def main():
         cand_eval = CandidateEvaluation.model_validate(ingest_data.get("evaluation", ingest_data))
         eval_id = ingest_path.name
         jd_name = jd_path.name
+
+        # Verify all quotes against the actual resume file text
+        from NLP_Engine.verification.quote_verifier import QuoteVerifier
+        verifier = QuoteVerifier()
+        for comp in cand_eval.competency_evaluations:
+            if comp.evidence_quote and comp.match_level != "not_evidenced":
+                verified, score, span = verifier.verify_quote(comp.evidence_quote, resume_text)
+                comp.quote_verified = bool(verified)
+                comp.quote_span = span if verified else None
+                comp.verification_source = "ingest_verifier" if verified else None
+                if not verified:
+                    downgrade_ladder = {
+                        "strong": "good",
+                        "good": "partial",
+                        "partial": "not_evidenced",
+                        "transferable": "not_evidenced"
+                    }
+                    comp.match_level = downgrade_ladder.get(comp.match_level, "not_evidenced")
+                    comp.depth = max(0, comp.depth - 1)
+            else:
+                comp.quote_verified = False
+                comp.quote_span = None
+                comp.verification_source = None
     else:
         if not args.eval_json or not args.jd_path:
             parser.print_help()
@@ -153,6 +176,11 @@ def main():
         cand_eval = CandidateEvaluation.model_validate(eval_data)
         jd_text = jd_path.read_text(encoding="utf-8")
         eval_id = eval_path.name
+
+        # Mark fixture quotes with verified_fixture source so trusted fixtures pass verification source check
+        for comp in cand_eval.competency_evaluations:
+            if comp.quote_verified and not comp.verification_source:
+                comp.verification_source = "verified_fixture"
         jd_name = jd_path.name
 
         # If resume_text was not loaded from an external file, synthesize raw_text from evaluation fixture

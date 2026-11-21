@@ -1,57 +1,41 @@
 {
   "metadata": {
-    "model": "gemini-2.5-flash",
-    "source": "synthetic_ingest",
-    "ingested_at": "2026-11-21T21:00:00Z"
+    "engine_mode": "llm",
+    "filename_or_id": "synthetic_single_column.pdf",
+    "jd_name": "backend_engineer.txt",
+    "model": "synthetic-clean"
   },
   "evaluation": {
-    "filename_or_id": "synthetic_strong_backend.pdf",
+    "filename_or_id": "synthetic_single_column.pdf",
     "engine_mode": "llm",
     "resume_profile": {
       "education": [
-        "B.S. in Computer Science, University of Technology (2019-2023)"
+        "Bachelor of Science in Computer Science - Washington State University (2017 - 2021)"
       ],
       "roles": [
         {
-          "title": "Senior Backend Engineer",
-          "company": "Apex Cloud Systems",
-          "tenure_dates": "June 2023 - Present",
-          "tenure_months": 20,
-          "is_current": true,
-          "responsibilities": [
-            "Architected distributed FastAPI services handling 50k req/min",
-            "Optimized PostgreSQL indexes reducing query latency by 65%"
-          ]
+          "title": "Senior Software Engineer",
+          "company": "Apex Cloud Inc.",
+          "dates": "June 2023 - Present",
+          "scope": "Architected high-throughput REST APIs using Python, FastAPI, and Redis caching for 50,000 active users.",
+          "technologies": ["Python", "FastAPI", "Redis", "PostgreSQL", "Docker", "CI/CD"],
+          "impact": "Reduced p99 latency from 180ms to 42ms."
         },
         {
           "title": "Software Engineer",
           "company": "ByteForge Labs",
-          "tenure_dates": "May 2021 - May 2023",
-          "tenure_months": 24,
-          "is_current": false,
-          "responsibilities": [
-            "Built Django web applications and Redis caching layers",
-            "Containerized microservices with Docker and set up GitHub Actions CI/CD"
-          ]
+          "dates": "May 2021 - May 2023",
+          "scope": "Developed backend web services in Django and PostgreSQL with automated unit testing.",
+          "technologies": ["Django", "PostgreSQL", "Celery", "Redis"],
+          "impact": "Implemented background worker tasks using Celery."
         }
       ],
-      "projects": [
-        {
-          "name": "High-Throughput Payment Gateway",
-          "technologies": [
-            "Python",
-            "FastAPI",
-            "PostgreSQL",
-            "Redis",
-            "Docker"
-          ],
-          "description": "Production payment microservice processing $2M monthly volume with 99.99% uptime."
-        }
-      ],
+      "projects": [],
       "technologies": [
         "Python",
         "FastAPI",
         "Django",
+        "SQL",
         "PostgreSQL",
         "Redis",
         "Docker",
@@ -59,12 +43,11 @@
         "CI/CD"
       ],
       "level_signals": [
-        "Led backend architecture",
-        "Production on-call rotation",
-        "Performance tuning"
+        "Architected high-throughput REST APIs",
+        "Reduced p99 latency"
       ],
-      "stated_availability": "Available immediately for full-time employment",
-      "stated_location": "Seattle, WA (open to remote or relocation)"
+      "stated_availability": "Immediate",
+      "stated_location": "Seattle, WA"
     },
     "competency_evaluations": [
       {
@@ -73,13 +56,11 @@
         "importance": "must",
         "match_level": "strong",
         "depth": 4,
-        "evidence_quote": "Architected distributed FastAPI services handling 50k req/min in Python with strict typing and async workers",
+        "evidence_quote": "Architected high-throughput REST APIs using Python, FastAPI, and Redis caching for 50,000 active users.",
         "quote_verified": true,
-        "quote_span": [
-          120,
-          225
-        ],
-        "reasoning": "Extensive 4+ years production Python architecture experience.",
+        "quote_span": [296, 401],
+        "verification_source": "ingest_verifier",
+        "reasoning": "4 years production experience with Python microservices.",
         "chunk_similarity": 0.88,
         "agreement": "agree",
         "jd_context": "Strong proficiency in Python",
@@ -91,13 +72,11 @@
         "importance": "must",
         "match_level": "strong",
         "depth": 4,
-        "evidence_quote": "Architected distributed FastAPI services handling 50k req/min",
+        "evidence_quote": "Architected high-throughput REST APIs using Python, FastAPI, and Redis caching for 50,000 active users.",
         "quote_verified": true,
-        "quote_span": [
-          120,
-          180
-        ],
-        "reasoning": "Direct production leadership of high-throughput FastAPI microservices.",
+        "quote_span": [296, 401],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Architected high-throughput REST APIs with FastAPI.",
         "chunk_similarity": 0.86,
         "agreement": "agree",
         "jd_context": "FastAPI or Django",
@@ -109,13 +88,11 @@
         "importance": "must",
         "match_level": "good",
         "depth": 3,
-        "evidence_quote": "Built Django web applications and Redis caching layers",
+        "evidence_quote": "Developed backend web services in Django and PostgreSQL with automated unit testing.",
         "quote_verified": true,
-        "quote_span": [
-          290,
-          345
-        ],
-        "reasoning": "2 years hands-on production experience developing Django services.",
+        "quote_span": [575, 659],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Developed backend web services in Django.",
         "chunk_similarity": 0.78,
         "agreement": "agree",
         "jd_context": "FastAPI or Django",
@@ -127,13 +104,11 @@
         "importance": "standard",
         "match_level": "strong",
         "depth": 4,
-        "evidence_quote": "Optimized PostgreSQL indexes reducing query latency by 65%",
+        "evidence_quote": "Optimized PostgreSQL database queries, reducing p99 latency from 180ms to 42ms.",
         "quote_verified": true,
-        "quote_span": [
-          185,
-          243
-        ],
-        "reasoning": "Proven database tuning, schema migration, and indexing depth.",
+        "quote_span": [404, 483],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Optimized PostgreSQL database queries with proven latency reductions.",
         "chunk_similarity": 0.84,
         "agreement": "agree",
         "jd_context": "PostgreSQL database experience",
@@ -145,14 +120,12 @@
         "importance": "standard",
         "match_level": "good",
         "depth": 3,
-        "evidence_quote": "Built Django web applications and Redis caching layers",
+        "evidence_quote": "Implemented background worker tasks using Celery and Redis pub/sub queues.",
         "quote_verified": true,
-        "quote_span": [
-          290,
-          345
-        ],
-        "reasoning": "Implemented distributed pub/sub and query result caching with Redis.",
-        "chunk_similarity": 0.8,
+        "quote_span": [662, 736],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Implemented background tasks and pub/sub queues with Redis.",
+        "chunk_similarity": 0.80,
         "agreement": "agree",
         "jd_context": "Redis caching",
         "overlaps_with": []
@@ -163,13 +136,11 @@
         "importance": "standard",
         "match_level": "good",
         "depth": 3,
-        "evidence_quote": "Containerized microservices with Docker and set up GitHub Actions CI/CD",
+        "evidence_quote": "Built CI/CD pipelines with GitHub Actions and Docker, reducing deployment cycle times by 40%.",
         "quote_verified": true,
-        "quote_span": [
-          350,
-          420
-        ],
-        "reasoning": "Standard multi-stage Docker builds and local compose environments.",
+        "quote_span": [486, 579],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Containerized applications with Docker.",
         "chunk_similarity": 0.81,
         "agreement": "agree",
         "jd_context": "Docker containerization",
@@ -181,13 +152,11 @@
         "importance": "standard",
         "match_level": "strong",
         "depth": 4,
-        "evidence_quote": "Managed release branches and automated PR reviews via GitHub workflows",
+        "evidence_quote": "Languages & Frameworks: Python, FastAPI, Django, SQL, PostgreSQL, Redis, Docker, Git, CI/CD",
         "quote_verified": true,
-        "quote_span": [
-          425,
-          495
-        ],
-        "reasoning": "Daily Git version control and team branching workflows.",
+        "quote_span": [842, 933],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Git version control in daily production workflows.",
         "chunk_similarity": 0.82,
         "agreement": "agree",
         "jd_context": "Git version control",
@@ -199,13 +168,11 @@
         "importance": "standard",
         "match_level": "good",
         "depth": 3,
-        "evidence_quote": "set up GitHub Actions CI/CD with automated unit tests and Docker deployments",
+        "evidence_quote": "Built CI/CD pipelines with GitHub Actions and Docker, reducing deployment cycle times by 40%.",
         "quote_verified": true,
-        "quote_span": [
-          390,
-          465
-        ],
-        "reasoning": "Configured end-to-end continuous integration pipelines.",
+        "quote_span": [486, 579],
+        "verification_source": "ingest_verifier",
+        "reasoning": "Configured CI/CD pipelines using GitHub Actions.",
         "chunk_similarity": 0.79,
         "agreement": "agree",
         "jd_context": "CI/CD pipelines",
@@ -216,17 +183,16 @@
       "jd_sufficiency": 90,
       "verification_pass_rate": 1.0,
       "legacy_agreement_rate": 0.88,
-      "resume_word_count": 480,
+      "resume_word_count": 180,
       "sections_found": [
         "experience",
         "education",
-        "skills",
-        "projects"
+        "skills"
       ]
     },
     "flags": {},
     "usage": {
-      "total_tokens": 1420
+      "total_tokens": 1250
     }
   }
 }

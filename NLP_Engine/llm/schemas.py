@@ -165,6 +165,10 @@ class EvaluatedCompetency(BaseModel):
     evidence_quote: str
     quote_verified: bool
     quote_span: Optional[Tuple[int, int]] = None
+    verification_source: Optional[str] = Field(
+        default=None,
+        description="Source of quote verification ('candidate_evaluator', 'ingest_verifier', or 'verified_fixture')"
+    )
     reasoning: str
     chunk_similarity: float
     agreement: str
