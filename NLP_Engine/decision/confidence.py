@@ -33,13 +33,25 @@ def evaluate_confidence(
         return 0.35, "low", True
 
     conf_inputs = getattr(candidate_eval, "confidence_inputs", None)
-    if conf_inputs:
+    comp_evals = getattr(candidate_eval, "competency_evaluations", []) if hasattr(candidate_eval, "competency_evaluations") else (candidate_eval.get("competency_evaluations", []) if isinstance(candidate_eval, dict) else [])
+
+    if comp_evals:
+        evidenced_comps = [c for c in comp_evals if getattr(c, "match_level", c.get("match_level", "") if isinstance(c, dict) else "") != "not_evidenced"]
+        if evidenced_comps:
+            verified_count = sum(1 for c in evidenced_comps if getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False))
+            verification_pass_rate = verified_count / float(len(evidenced_comps))
+        else:
+            verification_pass_rate = 1.0
+    elif conf_inputs:
         verification_pass_rate = getattr(conf_inputs, "verification_pass_rate", 1.0)
+    else:
+        verification_pass_rate = kwargs.get("verification_pass_rate", 1.0)
+
+    if conf_inputs:
         legacy_agreement_rate = getattr(conf_inputs, "legacy_agreement_rate", 0.8)
         resume_word_count = getattr(conf_inputs, "resume_word_count", 300)
         sections = getattr(conf_inputs, "sections_found", [])
     else:
-        verification_pass_rate = kwargs.get("verification_pass_rate", 1.0)
         legacy_agreement_rate = kwargs.get("legacy_agreement_rate", 0.8)
         resume_word_count = kwargs.get("resume_word_count", 300)
         sections = []

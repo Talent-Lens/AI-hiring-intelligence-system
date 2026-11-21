@@ -87,8 +87,9 @@ def check_eligibility(
 
     for line_val, grp in grouped_by_line.items():
         types_list = sorted(list(grp["types"]))
-        is_hard = grp["is_hard"]
         line_lower = line_val.lower()
+        has_explicit_cue = bool(re.search(r'\b(must|only|required|mandatory|strictly|apply only if)\b', line_lower))
+        is_hard = grp["is_hard"] and has_explicit_cue
 
         status: str = "unknown"
         quote: str = ""

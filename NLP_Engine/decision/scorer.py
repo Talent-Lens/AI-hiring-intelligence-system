@@ -41,27 +41,35 @@ def load_scoring_config(path_or_dict: Optional[Any] = None) -> dict:
 def calculate_level_fit(
     seniority: str,
     tenure_years: float,
-    max_evidenced_depth: float = 2.0,
+    max_evidenced_depth: float = 0.0,
     config: Optional[dict] = None
 ) -> float:
     cfg = config or load_scoring_config()
-    min_tenure_map = cfg.get("min_tenure", cfg.get("min_tenure_years", {
-        "intern": 0.0, "entry": 0.5, "mid": 2.0, "senior": 5.0, "lead": 7.0
+    min_tenure_map = cfg.get("min_tenure_years", cfg.get("min_tenure", {
+        "intern": 0.0, "entry": 0.0, "mid": 2.0, "senior": 5.0, "lead": 8.0
     }))
     level_fit_cfg = cfg.get("level_fit", {})
 
-    min_years = min_tenure_map.get(seniority.lower(), 2.0)
-    if seniority.lower() in ["intern", "entry"]:
-        floor_val = float(level_fit_cfg.get("floor_for_intern_entry", 0.6))
-        target_tenure = max(0.5, min_years)
-        raw_fit = tenure_years / target_tenure
-        level_fit = max(floor_val, min(1.0, raw_fit))
-    elif min_years <= 0:
-        level_fit = 1.0
-    else:
-        level_fit = min(1.0, tenure_years / min_years)
+    sen = seniority.lower().strip()
+    min_years = float(min_tenure_map.get(sen, 2.0))
 
-    return round(level_fit, 4)
+    # intern/entry floor 0.6 only when at least one project or role is evidenced at depth >= 2
+    if sen in ["intern", "entry"]:
+        floor_val = float(level_fit_cfg.get("floor_for_intern_entry", 0.6))
+        min_depth_for_floor = float(level_fit_cfg.get("min_depth_for_floor", 2.0))
+        if tenure_years >= 1.0:
+            return 1.0
+        elif max_evidenced_depth >= min_depth_for_floor:
+            return floor_val
+        else:
+            return 0.0
+
+    if min_years <= 0.0:
+        base_fit = 1.0
+    else:
+        base_fit = min(1.0, tenure_years / min_years)
+
+    return round(base_fit, 4)
 
 
 def calculate_legacy_signal(
@@ -157,8 +165,7 @@ def compute_scores(
     weighted_credit_sum = 0.0
     total_weight = 0.0
 
-    evidenced_depth_weighted_sum = 0.0
-    evidenced_weight_sum = 0.0
+    depth_weighted_sum = 0.0
     max_evidenced_depth = 0.0
 
     for comp in merged_competencies:
@@ -192,19 +199,20 @@ def compute_scores(
         weighted_credit_sum += effective_weight * credit
         total_weight += effective_weight
 
+        # depth_quality: expected depth per seniority from config, computed over ALL competencies
+        # weighted by effective weight with not_evidenced contributing 0
         if match_level != "not_evidenced":
             expected_d = expected_depth_map.get(seniority.lower(), 3.0)
             norm_depth = min(1.0, depth / expected_d) if expected_d > 0 else 1.0
-            evidenced_depth_weighted_sum += effective_weight * norm_depth
-            evidenced_weight_sum += effective_weight
+            depth_weighted_sum += effective_weight * norm_depth
             if depth > max_evidenced_depth:
                 max_evidenced_depth = depth
 
     # 1. Coverage
     coverage = (weighted_credit_sum / total_weight) if total_weight > 0 else 0.0
 
-    # 2. Depth Quality (over evidenced competencies only; 0 if nothing evidenced)
-    depth_quality = (evidenced_depth_weighted_sum / evidenced_weight_sum) if evidenced_weight_sum > 0 else 0.0
+    # 2. Depth Quality (over ALL competencies weighted by effective weight, not_evidenced=0)
+    depth_quality = (depth_weighted_sum / total_weight) if total_weight > 0 else 0.0
 
     # 3. Level Fit
     tenure_years = getattr(resume_facts, "total_experience", 0.0) if hasattr(resume_facts, "total_experience") else float(resume_facts.get("total_experience", 0.0) if isinstance(resume_facts, dict) else 0.0)

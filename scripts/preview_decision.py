@@ -83,8 +83,12 @@ def format_decision_human_readable(decision_dict: dict, eval_id: str, jd_name: s
     concerns = decision_dict.get("concerns", [])
     if concerns:
         for c in concerns:
-            q = f"\"{c.get('quote')}\"" if c.get('quote') else ""
-            lines.append(f"    - {c.get('competency_name')} [{c.get('rating_or_depth')}]: {c.get('reasoning')} {q}")
+            c_name = c.get('competency_name')
+            if not c_name:
+                lines.append(f"    - {c.get('reasoning')}")
+            else:
+                q = f"\"{c.get('quote')}\"" if c.get('quote') else ""
+                lines.append(f"    - {c_name} [{c.get('rating_or_depth')}]: {c.get('reasoning')} {q}")
     else:
         lines.append("    (No critical concerns identified)")
     lines.append("")

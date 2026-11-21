@@ -138,7 +138,7 @@ def build_decision(
         tier = Recommendation.NOT_A_FIT
 
     # 2. Must-have unmet cap:
-    # If 2 or more MUST competencies that are STATED are not_evidenced, tier cannot exceed hold
+    # 1 stated MUST not_evidenced caps at consider; 2+ cap at hold (transferable counts as evidence)
     eval_map = {}
     for ev in comp_evals:
         name = getattr(ev, "name", ev.get("name", "") if isinstance(ev, dict) else "")
@@ -150,12 +150,17 @@ def build_decision(
             c_name = comp.get("name", "").lower().strip()
             ev = eval_map.get(c_name)
             m_level = getattr(ev, "match_level", ev.get("match_level", "not_evidenced") if isinstance(ev, dict) else "not_evidenced")
+            # transferable counts as evidence, so only not_evidenced counts as unmet
             if m_level == "not_evidenced":
                 unmet_stated_must_count += 1
 
-    if unmet_stated_must_count >= must_have_thresh:
+    multi_thresh = int(caps.get("must_have_multi_unmet_threshold", caps.get("must_have_unmet_threshold", 2)))
+    if unmet_stated_must_count >= multi_thresh:
         if tier in [Recommendation.ADVANCE, Recommendation.CONSIDER]:
             tier = Recommendation.HOLD
+    elif unmet_stated_must_count == 1:
+        if tier == Recommendation.ADVANCE:
+            tier = Recommendation.CONSIDER
 
     # 3. Eligibility hard fail override:
     if not eligibility_res.passed:
@@ -172,7 +177,9 @@ def build_decision(
         merged_competencies=merged_competencies,
         candidate_evaluations=comp_evals,
         weights_used=score_bd.weights_used,
-        credits=score_bd.per_competency_credit
+        credits=score_bd.per_competency_credit,
+        seniority=seniority,
+        config=cfg
     )
 
     verdict = build_verdict(

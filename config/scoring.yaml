@@ -25,12 +25,15 @@ component_weights:
 tier_cutoffs:
   advance: 75.0 # starting value
   consider: 55.0 # starting value
-  hold: 40.0 # starting value
+  hold: 35.0 # starting value
   not_a_fit: 0.0 # starting value
 
 caps:
-  must_have_unmet_threshold: 2 # starting value (if 2+ stated must-haves not evidenced, cap at hold)
-  must_have_unmet_cap: "hold" # starting value
+  must_have_single_unmet_cap: "consider" # 1 stated must not evidenced caps at consider
+  must_have_multi_unmet_threshold: 2 # 2+ stated musts not evidenced caps at hold
+  must_have_multi_unmet_cap: "hold" # starting value
+  must_have_unmet_threshold: 2 # legacy compatibility alias
+  must_have_unmet_cap: "hold" # legacy compatibility alias
   legacy_mode_tier_cap: "consider" # starting value
   sparse_jd_sufficiency_threshold: 40 # starting value (caps confidence at medium)
   sparse_jd_confidence_cap: "medium" # starting value
@@ -53,10 +56,17 @@ expected_depth:
 
 min_tenure_years:
   intern: 0.0 # starting value
-  entry: 0.5 # starting value
+  entry: 0.0 # starting value
   mid: 2.0 # starting value
   senior: 5.0 # starting value
-  lead: 7.0 # starting value
+  lead: 8.0 # starting value
+
+max_tenure_years:
+  intern: 2.0 # starting value
+  entry: 3.0 # starting value
+  mid: 7.0 # starting value
+  senior: 12.0 # starting value
+  lead: 20.0 # starting value
 
 level_fit:
   floor_for_intern_entry: 0.6 # starting value

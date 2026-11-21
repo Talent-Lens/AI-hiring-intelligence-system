@@ -113,13 +113,16 @@ def evaluate_flags(
 
     # 7. overqualified
     tenure_years = getattr(resume_facts, "total_experience", 0.0) if hasattr(resume_facts, "total_experience") else float(resume_facts.get("total_experience", 0.0) if isinstance(resume_facts, dict) else 0.0)
-    expected_min = min_tenure_map.get(seniority.lower(), 2.0)
-    if expected_min > 0 and tenure_years >= (expected_min * overqual_mult):
+    max_tenure_map = cfg.get("max_tenure_years", {
+        "intern": 2.0, "entry": 3.0, "mid": 7.0, "senior": 12.0, "lead": 20.0
+    })
+    max_allowed = max_tenure_map.get(seniority.lower(), 7.0)
+    if tenure_years > max_allowed:
         flags.append(Flag(
             id="overqualified",
             severity="info",
-            message=f"Candidate tenure ({tenure_years:.1f} yrs) exceeds standard expectations for {seniority} level ({expected_min:.1f} yrs)",
-            evidence=f"tenure={tenure_years:.1f} yrs vs threshold={expected_min * overqual_mult:.1f} yrs"
+            message=f"Candidate tenure ({tenure_years:.1f} yrs) exceeds maximum expected for {seniority} level ({max_allowed:.1f} yrs)",
+            evidence=f"tenure={tenure_years:.1f} yrs vs max={max_allowed:.1f} yrs"
         ))
 
     # 8. sparse_jd
