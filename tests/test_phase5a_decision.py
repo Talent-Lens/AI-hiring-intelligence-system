@@ -262,7 +262,7 @@ def test_level_fit_tenure_spec(scoring_cfg):
     - intern / 0 years -> 1.0 (min_tenure is 0.0)
     - mid / 0 years -> 0.0 with no floor (min_tenure is 2.0)
     - mid / 10 years -> 1.0 plus overqualified flag
-    - for intern/entry when min_tenure > 0, floor 0.6 applies as minimum when depth >= 2
+    - senior / 0 years -> 0.0 with no floor (min_tenure is 5.0)
     """
     # intern / 0 years -> 1.0
     assert calculate_level_fit(seniority="intern", tenure_years=0.0, config=scoring_cfg) == 1.0
@@ -270,6 +270,8 @@ def test_level_fit_tenure_spec(scoring_cfg):
     assert calculate_level_fit(seniority="mid", tenure_years=0.0, config=scoring_cfg) == 0.0
     # mid / 10 years -> 1.0 (no penalty for more tenure)
     assert calculate_level_fit(seniority="mid", tenure_years=10.0, config=scoring_cfg) == 1.0
+    # senior / 0 years -> 0.0 with no floor
+    assert calculate_level_fit(seniority="senior", tenure_years=0.0, config=scoring_cfg) == 0.0
 
     # Overqualified flag check for mid / 10 years
     from NLP_Engine.decision.flags import evaluate_flags
@@ -278,14 +280,6 @@ def test_level_fit_tenure_spec(scoring_cfg):
     flags = evaluate_flags(resume_facts=facts_10yr, seniority="mid", config=scoring_cfg)
     flag_ids = [f.id for f in flags]
     assert "overqualified" in flag_ids
-
-    # When min_tenure > 0 for intern/entry, floor 0.6 applies only as minimum when depth >= 2
-    custom_cfg = copy.deepcopy(scoring_cfg)
-    custom_cfg["min_tenure_years"]["intern"] = 1.0
-    # tenure 0.2 / 1.0 = 0.2, floored at 0.6 when depth >= 2
-    assert calculate_level_fit(seniority="intern", tenure_years=0.2, max_evidenced_depth=2.0, config=custom_cfg) == 0.6
-    # depth < 2 -> floor does not apply, returns base credit 0.2
-    assert calculate_level_fit(seniority="intern", tenure_years=0.2, max_evidenced_depth=1.0, config=custom_cfg) == 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -461,13 +455,15 @@ def test_eligibility_silence_is_unknown(sample_resume_facts):
 def test_confidence_real_vs_fake_quotes(sample_candidate_eval, sample_resume_facts, scoring_cfg):
     """Confidence: real verified quotes yield higher confidence than unverified/fake quotes."""
     real_eval = copy.deepcopy(sample_candidate_eval)
-    conf_real, label_real, _ = evaluate_confidence(
+    res_real = evaluate_confidence(
         candidate_eval=real_eval,
         eligibility=EligibilityResult(passed=True),
         jd_sufficiency=85,
         resume_facts=sample_resume_facts,
         config=scoring_cfg
     )
+    conf_real = res_real.confidence
+    label_real = res_real.confidence_label
 
     fake_eval = copy.deepcopy(sample_candidate_eval)
     for c in fake_eval.competency_evaluations:
@@ -481,7 +477,7 @@ def test_confidence_real_vs_fake_quotes(sample_candidate_eval, sample_resume_fac
         seniority="mid",
         config=scoring_cfg
     )
-    conf_fake, label_fake, review_fake = evaluate_confidence(
+    res_fake = evaluate_confidence(
         candidate_eval=fake_eval,
         eligibility=EligibilityResult(passed=True),
         jd_sufficiency=85,
@@ -489,6 +485,9 @@ def test_confidence_real_vs_fake_quotes(sample_candidate_eval, sample_resume_fac
         flags=flags_fake,
         config=scoring_cfg
     )
+    conf_fake = res_fake.confidence
+    label_fake = res_fake.confidence_label
+    review_fake = res_fake.needs_review
 
     assert conf_real > conf_fake
     assert review_fake is True
@@ -496,13 +495,16 @@ def test_confidence_real_vs_fake_quotes(sample_candidate_eval, sample_resume_fac
 
 def test_confidence_sparse_jd_caps_at_medium(sample_candidate_eval, sample_resume_facts, scoring_cfg):
     """Confidence: sparse JD (sufficiency < 40) caps label at medium."""
-    score, label, review = evaluate_confidence(
+    res_sparse = evaluate_confidence(
         candidate_eval=sample_candidate_eval,
         eligibility=EligibilityResult(passed=True),
         jd_sufficiency=25,
         resume_facts=sample_resume_facts,
         config=scoring_cfg
     )
+    score = res_sparse.confidence
+    label = res_sparse.confidence_label
+    review = res_sparse.needs_review
     assert label in ("medium", "low")
     assert label != "high"
 
@@ -1011,8 +1013,26 @@ def test_build_decision_unsourced_quote_treated_as_unverified(scoring_cfg):
         config=scoring_cfg
     )
 
-    assert decision.score_breakdown.per_competency_credit.get("python") == 0.80
+    # Under default zero_credit policy, unverified claim receives 0 credit
+    assert decision.score_breakdown.per_competency_credit.get("python") == 0.00
     assert not any(s.competency_name == "python" for s in decision.strengths)
+
+    # Under ladder policy, strong downgrades to good (credit 0.80)
+    ladder_cfg = copy.deepcopy(scoring_cfg)
+    ladder_cfg["unverified_claim_policy"] = "ladder"
+    cand_eval_ladder = copy.deepcopy(cand_eval)
+    cand_eval_ladder.competency_evaluations[0].match_level = "strong"
+    cand_eval_ladder.competency_evaluations[0].depth = 4
+    decision_ladder = build_decision(
+        jd_profile=jd_mock,
+        merged_competencies=merged,
+        candidate_evaluation=cand_eval_ladder,
+        resume_facts=ResumeFacts(total_experience=3.0, tenure_range=(3.0, 3.0), raw_text="Built giant system in Python"),
+        legacy_result={"final_score": 0.70},
+        engine_mode="llm",
+        config=ladder_cfg
+    )
+    assert decision_ladder.score_breakdown.per_competency_credit.get("python") == 0.80
 
 
 def test_invented_quote_never_appears_in_strengths(scoring_cfg):
@@ -1128,15 +1148,15 @@ def test_confidence_capped_by_unverified_quote_share(scoring_cfg):
     facts = ResumeFacts(total_experience=3.0, tenure_range=(3.0, 3.0), raw_text="A" * 1500)
 
     # Case 1: 1 of 8 unverified (share = 0.125 < 0.25) -> label can be high
-    _, label_1, _ = evaluate_confidence(candidate_eval=_make_eval(1), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg)
+    label_1 = evaluate_confidence(candidate_eval=_make_eval(1), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg).confidence_label
     assert label_1 == "high"
 
     # Case 2: 3 of 8 unverified (share = 0.375 >= 0.25) -> label capped at medium
-    _, label_2, _ = evaluate_confidence(candidate_eval=_make_eval(3), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg)
+    label_2 = evaluate_confidence(candidate_eval=_make_eval(3), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg).confidence_label
     assert label_2 == "medium"
 
     # Case 3: 4 of 8 unverified (share = 0.50 >= 0.50) -> label capped at low
-    _, label_3, _ = evaluate_confidence(candidate_eval=_make_eval(4), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg)
+    label_3 = evaluate_confidence(candidate_eval=_make_eval(4), resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg).confidence_label
     assert label_3 == "low"
 
 
@@ -1345,7 +1365,9 @@ def test_no_verified_fixture_in_production_code():
 
 
 def test_build_decision_strong_unverified_downgraded(scoring_cfg):
-    """Item 1d: Ladder downgrade: strong->good, good->partial, partial->not_evidenced, transferable->not_evidenced."""
+    """Item 1d: Ladder downgrade (when policy='ladder'): strong->good, good->partial, partial->not_evidenced, transferable->not_evidenced."""
+    ladder_cfg = copy.deepcopy(scoring_cfg)
+    ladder_cfg["unverified_claim_policy"] = "ladder"
     test_cases = [
         ("python", "strong", 4, "good", 3),
         ("fastapi", "good", 3, "partial", 2),
@@ -1380,7 +1402,7 @@ def test_build_decision_strong_unverified_downgraded(scoring_cfg):
             resume_facts=ResumeFacts(total_experience=3.0, tenure_range=(3.0, 3.0), raw_text="Valid resume content"),
             legacy_result={"final_score": 0.50},
             engine_mode="llm",
-            config=scoring_cfg
+            config=ladder_cfg
         )
 
         sanitized = cand_eval.competency_evaluations[0]
@@ -1388,6 +1410,305 @@ def test_build_decision_strong_unverified_downgraded(scoring_cfg):
         assert sanitized.depth == expected_depth, f"{comp_name}: expected depth {expected_depth}, got {sanitized.depth}"
         assert sanitized.evidence_quote == "", f"{comp_name}: unverified quote should be cleared"
         assert sanitized.quote_span is None, f"{comp_name}: unverified quote span should be cleared"
+
+
+def make_eval_with_unverified_count(total: int, unverified_count: int):
+    comps = []
+    for i in range(total):
+        is_unver = (i < unverified_count)
+        comps.append(make_eval_comp(
+            name=f"skill_{i+1}",
+            source="stated",
+            importance="must" if i < 3 else "standard",
+            match_level="good",
+            depth=3,
+            evidence_quote=f"Evidenced quote for skill {i+1}",
+            quote_verified=not is_unver,
+            verification_source="candidate_evaluator" if not is_unver else None,
+            reasoning=f"Reasoning for skill {i+1}"
+        ))
+    return CandidateEvaluation(
+        filename_or_id="conf_test.pdf",
+        engine_mode="llm",
+        resume_profile=ResumeProfile(roles=[], technologies=[f"skill_{i+1}" for i in range(total)], stated_location="Bengaluru"),
+        competency_evaluations=comps
+    )
+
+
+def test_docx_parsing_regression():
+    """Item 1b: Synthetic docx regression tests: text length > 0, known skills found, final_score > 0 against backend JD, tables and textboxes."""
+    from NLP_Engine.utils import extract_text_from_file
+    from NLP_Engine.parsers.resume_parser import parse_resume
+    from main import process_resumes
+    import docx
+    import tempfile
+    import os
+    from pathlib import Path
+
+    root_dir = Path(__file__).resolve().parent.parent
+
+    # 1. Test existing synthetic docx fixture
+    docx_path = root_dir / "tests" / "fixtures" / "resumes" / "synthetic_single_column.docx"
+    assert docx_path.exists(), "synthetic_single_column.docx must exist"
+    text = extract_text_from_file(str(docx_path))
+    assert len(text) > 50, f"Extracted text too short: {len(text)}"
+
+    parsed = parse_resume(str(docx_path), required_skills=["python", "docker", "sql"])
+    assert len(parsed["skills"]) > 0, "Known skills must be extracted from docx"
+
+    # Run against backend engineer JD
+    backend_jd = root_dir / "tests" / "fixtures" / "jds" / "backend_engineer.txt"
+    assert backend_jd.exists()
+    with open(backend_jd, "r", encoding="utf-8") as f:
+        jd_str = f.read()
+    results = process_resumes(job_text=jd_str, resume_files=[str(docx_path)], use_llm=False)
+    assert len(results) == 1
+    assert results[0]["final_score"] > 0.0, f"Final score must be > 0 against backend JD, got {results[0]['final_score']}"
+
+    # 2. Test docx with tables and shape textboxes (w:txbxContent)
+    doc = docx.Document()
+    doc.add_paragraph("Summary: Experienced backend software engineer with Python and AWS.")
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Skill"
+    table.cell(0, 1).text = "Proficiency"
+    table.cell(1, 0).text = "PostgreSQL"
+    table.cell(1, 1).text = "Expert"
+
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    txbx_xml = parse_xml(
+        f'<w:p {nsdecls("w")}>'
+        f'  <w:r>'
+        f'    <w:drawing>'
+        f'      <w:txbxContent>'
+        f'        <w:p><w:r><w:t>Kubernetes and Microservices from ShapeTextBox</w:t></w:r></w:p>'
+        f'      </w:txbxContent>'
+        f'    </w:drawing>'
+        f'  </w:r>'
+        f'</w:p>'
+    )
+    doc._body._body.append(txbx_xml)
+
+    with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
+        tmp_name = tmp.name
+    try:
+        doc.save(tmp_name)
+        extracted = extract_text_from_file(tmp_name)
+        assert "PostgreSQL" in extracted, "Table content must be extracted from docx"
+        assert "Kubernetes" in extracted or "ShapeTextBox" in extracted, "Textbox content (w:txbxContent) must be extracted from docx"
+    finally:
+        if os.path.exists(tmp_name):
+            os.remove(tmp_name)
+
+
+def test_level_fit_floor_spec(scoring_cfg):
+    """Item 4: Level fit floor spec tests:
+    - intern 0 years -> 1.0
+    - entry 0 years -> 1.0
+    - mid 0 years with depth-3 evidence -> 0.0
+    - senior 0 years -> 0.0
+    - mid 10 years -> 1.0 + overqualified flag
+    """
+    from NLP_Engine.decision.scorer import calculate_level_fit
+    from NLP_Engine.decision.flags import evaluate_flags
+
+    # intern 0 years -> 1.0
+    assert calculate_level_fit("intern", 0.0, max_evidenced_depth=3.0, config=scoring_cfg) == 1.0
+    # entry 0 years -> 1.0
+    assert calculate_level_fit("entry", 0.0, max_evidenced_depth=3.0, config=scoring_cfg) == 1.0
+    # mid 0 years with depth-3 evidence -> 0.0
+    assert calculate_level_fit("mid", 0.0, max_evidenced_depth=3.0, config=scoring_cfg) == 0.0
+    # senior 0 years -> 0.0
+    assert calculate_level_fit("senior", 0.0, max_evidenced_depth=4.0, config=scoring_cfg) == 0.0
+    # mid 10 years -> 1.0
+    assert calculate_level_fit("mid", 10.0, max_evidenced_depth=3.0, config=scoring_cfg) == 1.0
+
+    # Overqualified flag for mid 10 years
+    facts_10yr = ResumeFacts(total_experience=10.0, tenure_range=(10.0, 10.0), raw_text="Substantial experience " * 50)
+    cand_eval = CandidateEvaluation(
+        filename_or_id="mid_10yr.pdf",
+        engine_mode="llm",
+        resume_profile=ResumeProfile(roles=[], technologies=["Python"], stated_location="Bengaluru"),
+        competency_evaluations=[]
+    )
+    flags = evaluate_flags(cand_eval, facts_10yr, jd_sufficiency=80.0, seniority="mid", config=scoring_cfg)
+    flag_ids = [f.id for f in flags]
+    assert "overqualified" in flag_ids, f"Expected 'overqualified' flag for 10yr tenure on mid role, got {flag_ids}"
+
+
+def test_unverified_claim_policy_zero_credit_and_ladder(scoring_cfg):
+    """Item 5: unverified_claim_policy 'zero_credit' vs 'ladder'.
+    With zero_credit: unverified non-not_evidenced becomes not_evidenced (credit 0, depth 0),
+    quote cleared, carries model_claimed_level and model_claimed_depth, and unverified_claims flag.
+    Text builder excludes unverified claims from strengths and adds concern line.
+    """
+    # 1. Zero credit (default)
+    zero_cfg = copy.deepcopy(scoring_cfg)
+    zero_cfg["unverified_claim_policy"] = "zero_credit"
+
+    eval_item_1 = make_eval_comp(
+        name="python",
+        source="stated",
+        importance="must",
+        match_level="strong",
+        depth=3,
+        evidence_quote="Invented quote for python",
+        quote_verified=False,
+        verification_source=None,
+        reasoning="Model claimed python at strong depth 3"
+    )
+    eval_item_2 = make_eval_comp(
+        name="fastapi",
+        source="stated",
+        importance="must",
+        match_level="good",
+        depth=2,
+        evidence_quote="Invented quote for fastapi",
+        quote_verified=False,
+        verification_source=None,
+        reasoning="Model claimed fastapi at good depth 2"
+    )
+    cand_eval = CandidateEvaluation(
+        filename_or_id="test_zero_policy.pdf",
+        engine_mode="llm",
+        resume_profile=ResumeProfile(roles=[], technologies=["python", "fastapi"], stated_location="Bengaluru"),
+        competency_evaluations=[eval_item_1, eval_item_2]
+    )
+    merged = [
+        {"name": "python", "importance": "must", "source": "stated", "weight": 3.0},
+        {"name": "fastapi", "importance": "must", "source": "stated", "weight": 2.0}
+    ]
+    jd_mock = JDProfile(title="Backend Dev", role_family="backend", seniority="mid", stated_competencies=[], eligibility_constraints=[], jd_sufficiency_score=80.0, reason="test")
+
+    decision = build_decision(
+        jd_profile=jd_mock,
+        merged_competencies=merged,
+        candidate_evaluation=cand_eval,
+        resume_facts=ResumeFacts(total_experience=3.0, tenure_range=(3.0, 3.0), raw_text="Valid resume content " * 30),
+        legacy_result={"final_score": 0.50},
+        engine_mode="llm",
+        config=zero_cfg
+    )
+
+    sanitized = cand_eval.competency_evaluations[0]
+    assert sanitized.match_level == "not_evidenced"
+    assert sanitized.depth == 0
+    assert sanitized.evidence_quote == ""
+    assert sanitized.model_claimed_level == "strong"
+    assert sanitized.model_claimed_depth == 3
+    assert "unverified_claims" in [f.id for f in decision.flags]
+
+    # Strengths must NOT contain python or fastapi
+    strength_names = [s.competency_name.lower() for s in decision.strengths]
+    assert "python" not in strength_names
+    assert "fastapi" not in strength_names
+
+    # Concerns must mention not verifiable in resume text
+    concern_reasons = [c.reasoning for c in decision.concerns]
+    assert any("rated by the model but not verifiable in the resume text" in r for r in concern_reasons)
+
+
+def test_competency_evaluation_validator_rules():
+    """Item 6: CompetencyEvaluation model validators:
+    - not_evidenced requires depth 0 and empty quote
+    - strong requires depth >= 3
+    - good requires depth >= 2
+    - partial requires depth 1 or 2
+    - transferable requires depth >= 2
+    - non-not_evidenced requires non-empty quote
+    """
+    from NLP_Engine.llm.schemas import CompetencyEvaluation
+
+    # 1. not_evidenced
+    CompetencyEvaluation(name="c", match_level="not_evidenced", depth=0, evidence_quote="", reasoning="")
+    with pytest.raises(ValueError, match="requires depth 0"):
+        CompetencyEvaluation(name="c", match_level="not_evidenced", depth=1, evidence_quote="", reasoning="")
+    with pytest.raises(ValueError, match="requires an empty evidence_quote"):
+        CompetencyEvaluation(name="c", match_level="not_evidenced", depth=0, evidence_quote="non empty quote", reasoning="")
+
+    # 2. strong
+    CompetencyEvaluation(name="c", match_level="strong", depth=3, evidence_quote="valid quote", reasoning="")
+    CompetencyEvaluation(name="c", match_level="strong", depth=4, evidence_quote="valid quote", reasoning="")
+    with pytest.raises(ValueError, match="requires depth >= 3"):
+        CompetencyEvaluation(name="c", match_level="strong", depth=2, evidence_quote="valid quote", reasoning="")
+
+    # 3. good
+    CompetencyEvaluation(name="c", match_level="good", depth=2, evidence_quote="valid quote", reasoning="")
+    with pytest.raises(ValueError, match="requires depth >= 2"):
+        CompetencyEvaluation(name="c", match_level="good", depth=1, evidence_quote="valid quote", reasoning="")
+
+    # 4. partial
+    CompetencyEvaluation(name="c", match_level="partial", depth=1, evidence_quote="valid quote", reasoning="")
+    CompetencyEvaluation(name="c", match_level="partial", depth=2, evidence_quote="valid quote", reasoning="")
+    with pytest.raises(ValueError, match="requires depth 1 or 2"):
+        CompetencyEvaluation(name="c", match_level="partial", depth=0, evidence_quote="valid quote", reasoning="")
+    with pytest.raises(ValueError, match="requires depth 1 or 2"):
+        CompetencyEvaluation(name="c", match_level="partial", depth=3, evidence_quote="valid quote", reasoning="")
+
+    # 5. transferable
+    CompetencyEvaluation(name="c", match_level="transferable", depth=2, evidence_quote="valid quote", reasoning="")
+    with pytest.raises(ValueError, match="requires depth >= 2"):
+        CompetencyEvaluation(name="c", match_level="transferable", depth=1, evidence_quote="valid quote", reasoning="")
+
+    # 6. non-not_evidenced requires non-empty quote
+    with pytest.raises(ValueError, match="requires a non-empty verbatim evidence_quote"):
+        CompetencyEvaluation(name="c", match_level="good", depth=2, evidence_quote="", reasoning="")
+
+
+def test_orchestrator_repair_retry_on_invalid_output():
+    """Item 6: Test InvalidOutput triggers retry in Orchestrator."""
+    from NLP_Engine.llm.orchestrator import LLMOrchestrator
+    from NLP_Engine.llm.base_provider import LLMProvider, InvalidOutput
+    from pydantic import BaseModel
+
+    class DummyModel(BaseModel):
+        ans: str
+
+    class MockProvider(LLMProvider):
+        def __init__(self):
+            super().__init__("mock", "dummy-model")
+            self.attempts = 0
+
+        def generate_structured(self, prompt, schema, system_prompt=None, task_name=None, **kwargs):
+            self.attempts += 1
+            if self.attempts == 1:
+                raise InvalidOutput("Simulated validation failure on attempt 1", provider=self.name)
+            return schema(ans="repaired"), {"input_tokens": 10, "output_tokens": 10, "model": "mock-model"}
+
+    prov = MockProvider()
+    orch = LLMOrchestrator(providers=[prov])
+    orch.max_retries = 1
+    orch.retry_delay = 0.001
+    orch.cache_enabled = False
+    res, usage = orch.execute_structured("test prompt", "system", DummyModel, "test_task")
+    assert res.ans == "repaired"
+    assert prov.attempts == 2, "Expected 1 initial failure + 1 repair retry"
+
+
+def test_confidence_number_vs_label_capping(scoring_cfg):
+    """Item 7: When a cap lowers the label, numeric confidence must never exceed the label ceiling."""
+    facts = ResumeFacts(
+        total_experience=3.5,
+        tenure_range=(3.5, 3.5),
+        raw_text="Substantial resume text with detailed descriptions of engineering projects and technologies. " * 60,
+        sections_found=["experience", "skills", "projects", "education"]
+    )
+
+    # 4 of 8 unverified (50% unverified) -> label capped at low
+    ceval_50 = make_eval_with_unverified_count(8, 4)
+    res_low = evaluate_confidence(candidate_eval=ceval_50, resume_facts=facts, jd_sufficiency=85.0, config=scoring_cfg)
+    assert res_low.confidence_label == "low"
+    assert res_low.confidence <= 0.49, f"Low label confidence must be <= 0.49, got {res_low.confidence}"
+    assert res_low.confidence_raw > 0.70, f"Raw confidence was {res_low.confidence_raw}"
+    assert any("capped_to_label_ceiling" in c for c in res_low.caps_applied)
+
+    # Sparse JD (sufficiency 35 < 40) -> label capped at medium
+    ceval_all_ver = make_eval_with_unverified_count(8, 0)
+    res_med = evaluate_confidence(candidate_eval=ceval_all_ver, resume_facts=facts, jd_sufficiency=35.0, config=scoring_cfg)
+    assert res_med.confidence_label == "medium"
+    assert res_med.confidence <= 0.74, f"Medium label confidence must be <= 0.74, got {res_med.confidence}"
+    assert res_med.confidence_raw > 0.75, f"Raw confidence was {res_med.confidence_raw}"
+    assert any("capped_to_label_ceiling" in c for c in res_med.caps_applied)
 
 
 

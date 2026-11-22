@@ -94,13 +94,13 @@ def main():
         ("Legacy mode (no LLM)", None, standard_facts, 85.0, "legacy", 0.0, 0.0),
     ]
 
-    header = f"{'Scenario':<34} | {'Suff':<5} | {'Verif%':<7} | {'Agree%':<7} | {'Comp%':<6} | {'RawConf':<8} | {'Cap Applied':<20} | {'Final':<6} | {'Label':<7} | {'Review'}"
+    header = f"{'Scenario':<34} | {'Suff':<5} | {'Verif%':<7} | {'Agree%':<7} | {'Comp%':<6} | {'RawConf':<8} | {'Caps Applied':<32} | {'Final':<6} | {'Label':<7} | {'Review'}"
     print("=" * len(header))
     print(header)
     print("-" * len(header))
 
     for name, ceval, facts, suff, emode, unver_share, ver_rate in scenarios:
-        score, label, review = evaluate_confidence(
+        conf_res = evaluate_confidence(
             candidate_eval=ceval,
             resume_facts=facts,
             jd_sufficiency=suff,
@@ -114,34 +114,22 @@ def main():
             ver_s = "N/A"
             agr_s = "N/A"
             comp_s = "N/A"
-            raw_s = "0.35"
-            cap_s = "Legacy fixed low"
         else:
-            w_suff = 0.30
-            w_ver = 0.30
-            w_agr = 0.20
-            w_com = 0.20
             suff_val = suff / 100.0
             ver_val = ver_rate
             agr_val = 0.85
             comp_val = 1.0
-            raw_val = (w_suff * suff_val) + (w_ver * ver_val) + (w_agr * agr_val) + (w_com * comp_val)
             suff_s = f"{suff_val:.2f}"
             ver_s = f"{ver_val:.2f}"
             agr_s = f"{agr_val:.2f}"
             comp_s = f"{comp_val:.2f}"
-            raw_s = f"{raw_val:.2f}"
 
-            if unver_share >= 0.50:
-                cap_s = f"Unverified >=50% (->low)"
-            elif unver_share >= 0.25:
-                cap_s = f"Unverified >=25% (->med)"
-            elif suff < 40.0:
-                cap_s = f"Sparse JD <40 (->med)"
-            else:
-                cap_s = "None (Within High)"
+        raw_s = f"{conf_res.confidence_raw:.2f}"
+        final_s = f"{conf_res.confidence:.2f}"
+        label_s = conf_res.confidence_label
+        caps_s = ", ".join(conf_res.caps_applied) if conf_res.caps_applied else "None"
 
-        print(f"{name:<34} | {suff_s:<5} | {ver_s:<7} | {agr_s:<7} | {comp_s:<6} | {raw_s:<8} | {cap_s:<20} | {score:<6.2f} | {label:<7} | {review}")
+        print(f"{name:<34} | {suff_s:<5} | {ver_s:<7} | {agr_s:<7} | {comp_s:<6} | {raw_s:<8} | {caps_s:<32} | {final_s:<6} | {label_s:<7} | {conf_res.needs_review}")
 
     print("=" * len(header))
 
