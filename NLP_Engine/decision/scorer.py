@@ -53,23 +53,21 @@ def calculate_level_fit(
     sen = seniority.lower().strip()
     min_years = float(min_tenure_map.get(sen, 2.0))
 
-    # intern/entry floor 0.6 only when at least one project or role is evidenced at depth >= 2
+    if min_years <= 0.0:
+        base_credit = 1.0
+    else:
+        base_credit = min(1.0, tenure_years / min_years)
+
+    # intern/entry floor 0.6 applies only as a minimum when the resume evidences a project or role at depth >= 2
     if sen in ["intern", "entry"]:
         floor_val = float(level_fit_cfg.get("floor_for_intern_entry", 0.6))
         min_depth_for_floor = float(level_fit_cfg.get("min_depth_for_floor", 2.0))
-        if tenure_years >= 1.0:
-            return 1.0
-        elif max_evidenced_depth >= min_depth_for_floor:
-            return floor_val
+        if max_evidenced_depth >= min_depth_for_floor:
+            return round(max(base_credit, floor_val), 4)
         else:
-            return 0.0
+            return round(base_credit, 4)
 
-    if min_years <= 0.0:
-        base_fit = 1.0
-    else:
-        base_fit = min(1.0, tenure_years / min_years)
-
-    return round(base_fit, 4)
+    return round(base_credit, 4)
 
 
 def calculate_legacy_signal(

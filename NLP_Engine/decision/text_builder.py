@@ -76,7 +76,7 @@ def build_insights(
         ev_reasoning = getattr(ev, "reasoning", ev.get("reasoning", "") if isinstance(ev, dict) else "")
 
         # Untrusted or unsourced quotes are treated as unverified
-        is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
+        is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier"))
 
         # Strengths: must have verified quote, match_level != not_evidenced, and not be below expected depth/credit
         if match_level != "not_evidenced" and quote and is_trusted_verified and (depth >= expected_d or c >= 0.8):
@@ -169,7 +169,7 @@ def build_insights(
             quote_verified = getattr(ev, "quote_verified", ev.get("quote_verified", False) if isinstance(ev, dict) else False)
             verif_src = getattr(ev, "verification_source", ev.get("verification_source", None) if isinstance(ev, dict) else None)
             ev_reasoning = getattr(ev, "reasoning", ev.get("reasoning", "") if isinstance(ev, dict) else "")
-            is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
+            is_trusted_verified = quote_verified and (verif_src in ("candidate_evaluator", "ingest_verifier"))
         else:
             match_level = "not_evidenced"
             depth = 0.0
@@ -319,7 +319,7 @@ def select_grounded_strengths(
         verif_src = getattr(ev, "verification_source", None)
         span = getattr(ev, "quote_span", None)
         c_name = getattr(ev, "name", "")
-        is_trusted = verified and (verif_src in ("candidate_evaluator", "ingest_verifier", "verified_fixture"))
+        is_trusted = verified and (verif_src in ("candidate_evaluator", "ingest_verifier"))
         if m_level != "not_evidenced" and quote and is_trusted:
             strengths.append(GroundedInsight(
                 competency_name=c_name,
