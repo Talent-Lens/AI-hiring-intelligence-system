@@ -21,6 +21,13 @@ def extract_text_from_file(path: str, return_layout: bool = False):
                     row_txt = " ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
                     if row_txt:
                         full_text.append(row_txt)
+            try:
+                for txbx in doc.element.xpath(".//w:txbxContent"):
+                    tb_txt = " ".join(t.strip() for t in txbx.itertext() if t.strip()).strip()
+                    if tb_txt and tb_txt not in full_text:
+                        full_text.append(tb_txt)
+            except Exception:
+                pass
             txt = clean_text("\n".join(full_text))
             return (txt, "single_column") if return_layout else txt
         except Exception as e:
@@ -44,6 +51,10 @@ def extract_text_from_pdf(path: str, return_layout: bool = False):
     Falls back gracefully if either library encounters issues.
     Exposes layout='single_column' or layout='multi_column'.
     """
+    ext = os.path.splitext(path)[1].lower()
+    if ext in [".docx", ".doc", ".txt", ".md", ".json"]:
+        return extract_text_from_file(path, return_layout=return_layout)
+
     layout = "single_column"
     text = ""
     is_multi = False

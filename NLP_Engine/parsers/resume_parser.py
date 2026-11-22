@@ -1,7 +1,7 @@
 
 from NLP_Engine.advanced_skill_extractor import extract_additional_skills
 from NLP_Engine.skill_extractor import extract_skills, normalize_skills
-from NLP_Engine.utils import extract_text_from_pdf
+from NLP_Engine.utils import extract_text_from_file
 from NLP_Engine.experience_extractor import calculate_total_experience, split_resume_into_sections
 from typing import Optional, Dict
 import re
@@ -21,7 +21,7 @@ def _extract_projects(text: str, sections: Dict[str, str]) -> Optional[str]:
 
 
 def parse_resume(file_path: str, required_skills):
-    text = extract_text_from_pdf(file_path)
+    text = extract_text_from_file(file_path)
     
     # Parse sections first
     sections = split_resume_into_sections(text)
