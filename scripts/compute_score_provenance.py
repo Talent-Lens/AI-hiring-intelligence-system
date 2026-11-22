@@ -99,7 +99,9 @@ def print_provenance_table(title: str, jd_text: str, eval_data: dict, python_sta
     print(f"  Depth Quality:  {sum_depth_w:.4f} / {sum_eff_w:.4f} = {scores.depth_quality:.4f} (weight={scores.depth_quality_weight})")
     print(f"  Level Fit:      {scores.level_fit:.4f} (weight={scores.level_fit_weight})")
     print(f"  Legacy Signal:  {scores.legacy_signal:.4f} (weight={scores.legacy_signal_weight})")
-    print(f"  FIT SCORE:      {scores.fit_score:.2f} / 100\n")
+    tier = "advance" if scores.fit_score >= 75.0 else ("consider" if scores.fit_score >= 55.0 else ("hold" if scores.fit_score >= 35.0 else "not_a_fit"))
+    print(f"  FIT SCORE:      {scores.fit_score:.2f} / 100")
+    print(f"  TIER:           {tier.upper()}\n")
 
 
 def main():

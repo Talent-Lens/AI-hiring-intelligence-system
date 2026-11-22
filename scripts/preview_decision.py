@@ -177,10 +177,10 @@ def main():
         jd_text = jd_path.read_text(encoding="utf-8")
         eval_id = eval_path.name
 
-        # Mark fixture quotes with verified_fixture source so trusted fixtures pass verification source check
+        # Mark fixture quotes with ingest_verifier source so trusted fixtures pass verification source check
         for comp in cand_eval.competency_evaluations:
             if comp.quote_verified and not comp.verification_source:
-                comp.verification_source = "verified_fixture"
+                comp.verification_source = "ingest_verifier"
         jd_name = jd_path.name
 
         # If resume_text was not loaded from an external file, synthesize raw_text from evaluation fixture

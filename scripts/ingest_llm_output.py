@@ -12,6 +12,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from pydantic import ValidationError
+import copy
 from NLP_Engine.utils import extract_text_from_file, extract_hyperlinks_from_file
 from NLP_Engine.core.pii_redactor import PIIRedactor
 from NLP_Engine.verification.quote_verifier import QuoteVerifier
@@ -19,7 +20,24 @@ from NLP_Engine.core.chunk_semantic import compute_chunk_semantic_matches
 from NLP_Engine.skill_extractor import extract_skills
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
-from NLP_Engine.llm.schemas import ResumeAssessment, ConfidenceInputs
+from NLP_Engine.llm.schemas import ResumeAssessment, ConfidenceInputs, CompetencyEvaluation
+
+def strip_untrusted_llm_fields(data: dict) -> dict:
+    """Strips unknown or injected verification fields (quote_verified, verification_source, quote_span) from LLM input."""
+    if not isinstance(data, dict):
+        return data
+    cleaned = copy.deepcopy(data)
+    valid_keys = set(CompetencyEvaluation.model_fields.keys())
+    if "competency_evaluations" in cleaned and isinstance(cleaned["competency_evaluations"], list):
+        stripped_evals = []
+        for item in cleaned["competency_evaluations"]:
+            if isinstance(item, dict):
+                stripped_item = {k: v for k, v in item.items() if k in valid_keys}
+                stripped_evals.append(stripped_item)
+            else:
+                stripped_evals.append(item)
+        cleaned["competency_evaluations"] = stripped_evals
+    return cleaned
 
 def strip_markdown_fences_and_prose(raw_content: str) -> str:
     """Extracts raw JSON content from markdown code fences or surrounding prose."""
@@ -57,9 +75,10 @@ def ingest_llm_output(resume_path: str, jd_path: str, json_path: str) -> dict:
     except json.JSONDecodeError as e:
         raise ValueError(f"Invalid JSON in '{json_path}': {e}") from e
 
-    # 2. Validate against ResumeAssessment
+    # 2. Validate against ResumeAssessment after stripping untrusted verification fields
+    cleaned_dict = strip_untrusted_llm_fields(parsed_dict)
     try:
-        assessment = ResumeAssessment.model_validate(parsed_dict)
+        assessment = ResumeAssessment.model_validate(cleaned_dict)
     except ValidationError as e:
         raise ValueError(f"Schema Validation Failure against ResumeAssessment:\n{e}") from e
 
