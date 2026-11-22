@@ -1,5 +1,5 @@
 {
-  "filename_or_id": "synthetic_transferable_backend.pdf",
+  "filename_or_id": "synthetic_transferable_backend.txt",
   "engine_mode": "llm",
   "resume_profile": {
     "education": ["B.S. in Software Engineering, Metro University (2018-2022)"],
@@ -33,11 +33,7 @@
       "match_level": "transferable",
       "depth": 3,
       "evidence_quote": "Built scalable Ruby on Rails microservices and PostgreSQL backends",
-      "quote_verified": true,
-      "quote_span": [120, 185],
       "reasoning": "Strong dynamic language microservices experience transferable to Python backend engineering.",
-      "chunk_similarity": 0.76,
-      "agreement": "agree",
       "jd_context": "Strong proficiency in Python",
       "overlaps_with": []
     },
@@ -48,11 +44,7 @@
       "match_level": "transferable",
       "depth": 3,
       "evidence_quote": "Built scalable Ruby on Rails microservices and PostgreSQL backends",
-      "quote_verified": true,
-      "quote_span": [120, 185],
       "reasoning": "REST microservice design and routing knowledge transferable to FastAPI.",
-      "chunk_similarity": 0.74,
-      "agreement": "agree",
       "jd_context": "FastAPI or Django",
       "overlaps_with": []
     },
@@ -63,11 +55,7 @@
       "match_level": "transferable",
       "depth": 3,
       "evidence_quote": "Built scalable Ruby on Rails microservices and PostgreSQL backends",
-      "quote_verified": true,
-      "quote_span": [120, 185],
       "reasoning": "Rails MVC, ORM, and migration architecture directly transferable to Django.",
-      "chunk_similarity": 0.75,
-      "agreement": "agree",
       "jd_context": "FastAPI or Django",
       "overlaps_with": []
     },
@@ -78,11 +66,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Built scalable Ruby on Rails microservices and PostgreSQL backends",
-      "quote_verified": true,
-      "quote_span": [120, 185],
       "reasoning": "Extensive PostgreSQL relational schema and indexing experience.",
-      "chunk_similarity": 0.85,
-      "agreement": "agree",
       "jd_context": "PostgreSQL database experience",
       "overlaps_with": []
     },
@@ -93,11 +77,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Designed Redis caching and Docker containerized deployment pipelines",
-      "quote_verified": true,
-      "quote_span": [190, 260],
       "reasoning": "Production Redis caching and Sidekiq worker queues.",
-      "chunk_similarity": 0.82,
-      "agreement": "agree",
       "jd_context": "Redis caching",
       "overlaps_with": []
     },
@@ -108,11 +88,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Designed Redis caching and Docker containerized deployment pipelines",
-      "quote_verified": true,
-      "quote_span": [190, 260],
       "reasoning": "Standard containerized microservice workflows.",
-      "chunk_similarity": 0.80,
-      "agreement": "agree",
       "jd_context": "Docker containerization",
       "overlaps_with": []
     },
@@ -123,11 +99,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Managed feature branches, code reviews, and Git rebasing workflows",
-      "quote_verified": true,
-      "quote_span": [265, 335],
       "reasoning": "Daily Git version control and collaborative development.",
-      "chunk_similarity": 0.83,
-      "agreement": "agree",
       "jd_context": "Git version control",
       "overlaps_with": []
     },
@@ -138,24 +110,12 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Designed Redis caching and Docker containerized deployment pipelines",
-      "quote_verified": true,
-      "quote_span": [190, 260],
       "reasoning": "Automated build and test pipelines with GitHub Actions.",
-      "chunk_similarity": 0.79,
-      "agreement": "agree",
       "jd_context": "CI/CD pipelines",
       "overlaps_with": []
     }
   ],
-  "confidence_inputs": {
-    "jd_sufficiency": 90,
-    "verification_pass_rate": 1.0,
-    "legacy_agreement_rate": 0.85,
-    "resume_word_count": 390,
-    "sections_found": ["experience", "education", "skills", "projects"]
-  },
-  "flags": {},
   "usage": {
-    "total_tokens": 1350
+    "total_tokens": 1390
   }
 }

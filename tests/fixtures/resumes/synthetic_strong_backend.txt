@@ -1,0 +1,30 @@
+ALEX MORGAN
+Email: alex.morgan@testdomain.com
+Phone: +1-555-019-2834
+Location: Seattle, WA
+
+SUMMARY
+Experienced Senior Backend Engineer with extensive background in building resilient, distributed microservices in Python.
+
+EXPERIENCE
+Senior Backend Engineer | Apex Cloud Systems
+June 2023 - Present | Seattle, WA
+- Architected distributed FastAPI services handling 50k req/min in Python with strict typing and async workers
+- Optimized PostgreSQL indexes reducing query latency by 65%
+
+Software Engineer | ByteForge Labs
+May 2021 - May 2023 | Seattle, WA
+- Built Django web applications and Redis caching layers
+- Containerized microservices with Docker and set up GitHub Actions CI/CD
+- Managed release branches and automated PR reviews via GitHub workflows
+- set up GitHub Actions CI/CD with automated unit tests and Docker deployments
+
+EDUCATION
+B.S. in Computer Science | University of Technology (2019 - 2023)
+
+PROJECTS
+High-Throughput Payment Gateway
+Production payment microservice processing $2M monthly volume with 99.99% uptime.
+
+SKILLS
+Python, FastAPI, Django, PostgreSQL, Redis, Docker, Git, CI/CD

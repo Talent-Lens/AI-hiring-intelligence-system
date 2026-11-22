@@ -1,5 +1,5 @@
 {
-  "filename_or_id": "synthetic_strong_backend.pdf",
+  "filename_or_id": "synthetic_strong_backend.txt",
   "engine_mode": "llm",
   "resume_profile": {
     "education": ["B.S. in Computer Science, University of Technology (2019-2023)"],
@@ -41,11 +41,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Architected distributed FastAPI services handling 50k req/min in Python with strict typing and async workers",
-      "quote_verified": true,
-      "quote_span": [120, 225],
       "reasoning": "Extensive 4+ years production Python architecture experience.",
-      "chunk_similarity": 0.88,
-      "agreement": "agree",
       "jd_context": "Strong proficiency in Python",
       "overlaps_with": []
     },
@@ -56,11 +52,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Architected distributed FastAPI services handling 50k req/min",
-      "quote_verified": true,
-      "quote_span": [120, 180],
       "reasoning": "Direct production leadership of high-throughput FastAPI microservices.",
-      "chunk_similarity": 0.86,
-      "agreement": "agree",
       "jd_context": "FastAPI or Django",
       "overlaps_with": []
     },
@@ -71,11 +63,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Built Django web applications and Redis caching layers",
-      "quote_verified": true,
-      "quote_span": [290, 345],
       "reasoning": "2 years hands-on production experience developing Django services.",
-      "chunk_similarity": 0.78,
-      "agreement": "agree",
       "jd_context": "FastAPI or Django",
       "overlaps_with": []
     },
@@ -86,11 +74,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Optimized PostgreSQL indexes reducing query latency by 65%",
-      "quote_verified": true,
-      "quote_span": [185, 243],
       "reasoning": "Proven database tuning, schema migration, and indexing depth.",
-      "chunk_similarity": 0.84,
-      "agreement": "agree",
       "jd_context": "PostgreSQL database experience",
       "overlaps_with": []
     },
@@ -101,11 +85,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Built Django web applications and Redis caching layers",
-      "quote_verified": true,
-      "quote_span": [290, 345],
       "reasoning": "Implemented distributed pub/sub and query result caching with Redis.",
-      "chunk_similarity": 0.80,
-      "agreement": "agree",
       "jd_context": "Redis caching",
       "overlaps_with": []
     },
@@ -116,11 +96,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Containerized microservices with Docker and set up GitHub Actions CI/CD",
-      "quote_verified": true,
-      "quote_span": [350, 420],
       "reasoning": "Standard multi-stage Docker builds and local compose environments.",
-      "chunk_similarity": 0.81,
-      "agreement": "agree",
       "jd_context": "Docker containerization",
       "overlaps_with": []
     },
@@ -131,11 +107,7 @@
       "match_level": "strong",
       "depth": 4,
       "evidence_quote": "Managed release branches and automated PR reviews via GitHub workflows",
-      "quote_verified": true,
-      "quote_span": [425, 495],
       "reasoning": "Daily Git version control and team branching workflows.",
-      "chunk_similarity": 0.82,
-      "agreement": "agree",
       "jd_context": "Git version control",
       "overlaps_with": []
     },
@@ -146,23 +118,11 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "set up GitHub Actions CI/CD with automated unit tests and Docker deployments",
-      "quote_verified": true,
-      "quote_span": [390, 465],
       "reasoning": "Configured end-to-end continuous integration pipelines.",
-      "chunk_similarity": 0.79,
-      "agreement": "agree",
       "jd_context": "CI/CD pipelines",
       "overlaps_with": []
     }
   ],
-  "confidence_inputs": {
-    "jd_sufficiency": 90,
-    "verification_pass_rate": 1.0,
-    "legacy_agreement_rate": 0.88,
-    "resume_word_count": 480,
-    "sections_found": ["experience", "education", "skills", "projects"]
-  },
-  "flags": {},
   "usage": {
     "total_tokens": 1420
   }

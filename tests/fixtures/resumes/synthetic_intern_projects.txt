@@ -1,0 +1,20 @@
+ROHIT SHARMA
+Email: rohit.sharma@testdomain.com
+Phone: +91-9876543210
+Location: Bengaluru, India
+
+EDUCATION
+B.Tech in Computer Science | State Technical University (Graduating May 2027)
+
+PROJECTS
+Smart Campus Lost & Found System
+- Full-stack web application serving 1,500 active campus students with OAuth login and automated email alerts
+- Architected REST endpoints in FastAPI with SQLite database backend and automated test suite
+
+Algorithmic Code Visualizer
+- Implemented custom graph traversal and dynamic programming visualizer with sub-second execution
+- Collaborated with 3 student developers using Git feature branches and pull request code reviews
+- Solved 300+ algorithmic problems across competitive coding platforms
+
+SKILLS
+Python, FastAPI, SQLite, Git, Algorithms, Data Structures, Docker

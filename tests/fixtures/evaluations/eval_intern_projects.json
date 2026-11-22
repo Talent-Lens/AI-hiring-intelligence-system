@@ -1,5 +1,5 @@
 {
-  "filename_or_id": "synthetic_intern_projects.pdf",
+  "filename_or_id": "synthetic_intern_projects.txt",
   "engine_mode": "llm",
   "resume_profile": {
     "education": ["B.Tech in Computer Science, State Technical University (Graduating May 2027)"],
@@ -29,11 +29,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Implemented custom graph traversal and dynamic programming visualizer with sub-second execution",
-      "quote_verified": true,
-      "quote_span": [320, 420],
       "reasoning": "Strong academic and project demonstration of core data structures.",
-      "chunk_similarity": 0.82,
-      "agreement": "agree",
       "jd_context": "Core computer science fundamentals",
       "overlaps_with": []
     },
@@ -44,11 +40,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Full-stack web application serving 1,500 active campus students with OAuth login and automated email alerts",
-      "quote_verified": true,
-      "quote_span": [110, 215],
       "reasoning": "Real working project serving active campus users with modular code structure.",
-      "chunk_similarity": 0.84,
-      "agreement": "agree",
       "jd_context": "Clean code and engineering fundamentals",
       "overlaps_with": []
     },
@@ -59,11 +51,7 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Architected REST endpoints in FastAPI with SQLite database backend and automated test suite",
-      "quote_verified": true,
-      "quote_span": [220, 315],
       "reasoning": "Demonstrated REST API creation and integration in real project.",
-      "chunk_similarity": 0.79,
-      "agreement": "agree",
       "jd_context": "Web and API development",
       "overlaps_with": ["fastapi"]
     },
@@ -74,11 +62,7 @@
       "match_level": "partial",
       "depth": 2,
       "evidence_quote": "Collaborated with 3 student developers using Git feature branches and pull request code reviews",
-      "quote_verified": true,
-      "quote_span": [430, 525],
       "reasoning": "Basic collaborative Git workflow in student group projects.",
-      "chunk_similarity": 0.76,
-      "agreement": "agree",
       "jd_context": "Git and team collaboration",
       "overlaps_with": ["git"]
     },
@@ -89,23 +73,11 @@
       "match_level": "good",
       "depth": 3,
       "evidence_quote": "Solved 300+ algorithmic problems across competitive coding platforms",
-      "quote_verified": true,
-      "quote_span": [530, 605],
       "reasoning": "Consistent problem-solving track record and hackathon finalist recognition.",
-      "chunk_similarity": 0.81,
-      "agreement": "agree",
       "jd_context": "Analytical problem solving",
       "overlaps_with": []
     }
   ],
-  "confidence_inputs": {
-    "jd_sufficiency": 20,
-    "verification_pass_rate": 1.0,
-    "legacy_agreement_rate": 0.85,
-    "resume_word_count": 320,
-    "sections_found": ["education", "projects", "skills"]
-  },
-  "flags": {},
   "usage": {
     "total_tokens": 1280
   }

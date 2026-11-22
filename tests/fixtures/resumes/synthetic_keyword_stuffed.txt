@@ -1,0 +1,15 @@
+DEVIN SMITH
+Email: devin.smith@testdomain.com
+Phone: +1-555-016-7744
+Location: New York, NY
+
+EDUCATION
+Computer Science, Online Course (2024)
+
+SKILLS
+- Skills: Python, FastAPI, Django, PostgreSQL, Redis, Docker, Git, CI/CD
+- FastAPI listed in skills summary
+- Familiar with PostgreSQL
+- Exposure to Docker
+- Basic Git commands
+- AWS, Kubernetes, Kafka, GraphQL, React, Node, Java
