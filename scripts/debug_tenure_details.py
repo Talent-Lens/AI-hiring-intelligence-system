@@ -36,19 +36,21 @@ def analyze_file(p: Path):
             segments.append((tag, norm_text[start_idx:end_idx]))
 
     calc = calculate_total_experience(text)
-    matched_dates = calc.get("date_strings") or []
-    
-    # Map matched dates to section
-    date_section_map = []
-    for d in matched_dates:
-        sec_found = "UNKNOWN"
-        for tag, seg in segments:
-            if tag in ("EDU", "CERTS"):
-                continue
-            if d in seg:
-                sec_found = tag
-                break
-        date_section_map.append(f"{d} ({sec_found})")
+    date_details = calc.get("date_details") or []
+    if date_details:
+        date_section_map = [f"{item['date']} ({item['section']})" for item in date_details]
+    else:
+        matched_dates = calc.get("date_strings") or []
+        date_section_map = []
+        for d in matched_dates:
+            sec_found = "UNKNOWN"
+            for tag, seg in segments:
+                if tag in ("EDU", "CERTS"):
+                    continue
+                if d in seg:
+                    sec_found = tag
+                    break
+            date_section_map.append(f"{d} ({sec_found})")
 
     return {
         "filename": p.name,

@@ -166,6 +166,11 @@ def test_private_resumes_tenure_matches_local_golden():
     """
     Verifies that private resumes in uploads/ reproduce tenure expectations
     stored in the local, gitignored tests/private_tenure_golden.json.
+    
+    NOTE: This test compares the extractor against a local golden file generated
+    by the same extractor. It detects changes or regressions across modifications,
+    NOT correctness against an independent ground truth. Correctness is verified
+    via committed synthetic fixture tests below.
     Skips cleanly on clean clone environments where uploads/ or the golden file is absent.
     """
     import json
@@ -189,4 +194,89 @@ def test_private_resumes_tenure_matches_local_golden():
         calc = calculate_total_experience(raw_text)
         assert calc.get("years") == expected["years"], f"{filename}: expected {expected['years']} yrs, got {calc.get('years')}"
         assert calc.get("source") == expected["source"], f"{filename}: expected source {expected['source']}, got {calc.get('source')}"
+
+
+def test_tenure_correctness_single_role_month_present_frozen_clock(monkeypatch):
+    """Correctness: Single role with month names and 'Present' at a frozen reference date (Nov 2026)."""
+    monkeypatch.setenv("HIREVISION_REFERENCE_DATE", "2026-11-21")
+    text = (
+        "WORK EXPERIENCE\n"
+        "Software Engineer — TechCorp (April 2026 – Present)\n"
+        "Built resilient APIs with Python and FastAPI."
+    )
+    calc = calculate_total_experience(text)
+    # April 2026 (month 4) to Nov 2026 (month 11) = 8 months = 8 / 12 = 0.667 -> 0.7 years (or 0.6 yrs if start-inclusive)
+    # In experience_extractor: (2026*12+11) - (2026*12+4) + 1 = 8 months -> 8/12 = 0.7 yrs
+    assert calc["source"] == "calculated"
+    assert calc["year_only_dates"] is False
+    assert 0.6 <= calc["years"] <= 0.7
+    assert len(calc["date_details"]) == 1
+    assert calc["date_details"][0]["section"] == "EXPERIENCE"
+
+
+def test_tenure_correctness_year_only_range_min_max(monkeypatch):
+    """Correctness: Year-only range with min/max and midpoint calculation."""
+    monkeypatch.setenv("HIREVISION_REFERENCE_DATE", "2026-11-21")
+    text = (
+        "PROFESSIONAL EXPERIENCE\n"
+        "Data Engineer — Cloud Analytics\n"
+        "2022 – 2024\n"
+        "Maintained ETL pipelines."
+    )
+    calc = calculate_total_experience(text)
+    assert calc["source"] == "calculated"
+    assert calc["year_only_dates"] is True
+    # 2022 to 2024: min (Dec 2022 to Jan 2024 = 14 mos = 1.2 yrs), max (Jan 2022 to Dec 2024 = 36 mos = 3.0 yrs), midpoint = 2.0 yrs
+    assert calc["years_min"] < calc["years_max"]
+    assert calc["years"] == round((calc["years_min"] + calc["years_max"]) / 2.0, 1)
+    assert 1.8 <= calc["years"] <= 2.2
+    assert calc["date_details"][0]["section"] == "EXPERIENCE"
+
+
+def test_tenure_correctness_training_section(monkeypatch):
+    """Correctness: Training section dates extracted and attributed to TRAINING section."""
+    monkeypatch.setenv("HIREVISION_REFERENCE_DATE", "2026-11-21")
+    text = (
+        "TRAINING\n"
+        "Machine Learning Intern, BIRA ITech Network Solutions | Jun 2025 - Jul 2025\n"
+        "Developed neural network models."
+    )
+    calc = calculate_total_experience(text)
+    assert calc["source"] == "calculated"
+    assert calc["years"] == 0.2
+    assert calc["years_min"] == 0.2
+    assert calc["years_max"] == 0.2
+    assert len(calc["date_details"]) == 1
+    assert calc["date_details"][0]["section"] == "TRAINING"
+
+
+def test_tenure_correctness_overlapping_roles(monkeypatch):
+    """Correctness: Overlapping date ranges are merged without double counting."""
+    monkeypatch.setenv("HIREVISION_REFERENCE_DATE", "2026-11-21")
+    text = (
+        "EXPERIENCE\n"
+        "Backend Developer — Alpha Co (Jan 2023 – Dec 2023)\n"
+        "DevOps Engineer — Beta Co (Jun 2023 – Jun 2024)\n"
+    )
+    calc = calculate_total_experience(text)
+    assert calc["source"] == "calculated"
+    # Jan 2023 to Jun 2024 is 18 months = 1.5 yrs total (not 12 + 13 = 25 months)
+    assert calc["years"] == 1.5
+
+
+def test_tenure_correctness_no_experience_section():
+    """Correctness: Resume with no experience or work dates returns 0.0 with source 'none'."""
+    text = (
+        "EDUCATION\n"
+        "B.Tech Computer Science, Murthal University (2023 - 2027)\n"
+        "SKILLS\n"
+        "Python, Docker, Algorithms, Git\n"
+        "PROJECTS\n"
+        "Built visualizer web application using React and FastAPI."
+    )
+    calc = calculate_total_experience(text)
+    assert calc["years"] == 0.0
+    assert calc["source"] == "none"
+    assert calc["tenure_range_years"] == [0.0, 0.0]
+    assert len(calc.get("date_details", [])) == 0
 

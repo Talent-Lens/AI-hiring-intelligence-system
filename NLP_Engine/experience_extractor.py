@@ -56,12 +56,14 @@ def calculate_total_experience(text: str) -> dict:
     # 1. SECTION IDENTIFICATION — skip EDUCATION to avoid degree years
     # =========================================================================
     section_headers = [
-        ("EXP",      r"(?m)^[\s•\-\d\.]*(?:WORK EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|EXPERIENCE|INTERNSHIPS?|TRAINING|TRAINEESHIP|APPRENTICESHIP)\b"),
-        ("EDU",      r"(?m)^[\s•\-\d\.]*(?:EDUCATION|ACADEMIC BACKGROUND|SCHOLASTIC|ACADEMIC QUALIFICATIONS)\b"),
-        ("PROJECTS", r"(?m)^[\s•\-\d\.]*(?:PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS)\b"),
-        ("SKILLS",   r"(?m)^[\s•\-\d\.]*(?:SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES)\b"),
-        ("SUMMARY",  r"(?m)^[\s•\-\d\.]*(?:SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE)\b"),
-        ("CERTS",    r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|LICENSES?)\b"),
+        ("EXPERIENCE", r"(?m)^[\s•\-\d\.]*(?:WORK EXPERIENCE|PROFESSIONAL EXPERIENCE|EMPLOYMENT HISTORY|WORK HISTORY|EXPERIENCE)\b"),
+        ("TRAINING",   r"(?m)^[\s•\-\d\.]*(?:TRAINING|TRAINEESHIP|APPRENTICESHIP)\b"),
+        ("INTERNSHIP", r"(?m)^[\s•\-\d\.]*(?:INTERNSHIPS?|TRAINEE)\b"),
+        ("EDU",        r"(?m)^[\s•\-\d\.]*(?:EDUCATION|ACADEMIC BACKGROUND|SCHOLASTIC|ACADEMIC QUALIFICATIONS)\b"),
+        ("PROJECTS",   r"(?m)^[\s•\-\d\.]*(?:PROJECTS|PERSONAL PROJECTS|ACADEMIC PROJECTS)\b"),
+        ("SKILLS",     r"(?m)^[\s•\-\d\.]*(?:SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES)\b"),
+        ("SUMMARY",    r"(?m)^[\s•\-\d\.]*(?:SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE)\b"),
+        ("CERTS",      r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|LICENSES?)\b"),
     ]
 
     found_headers = []
@@ -152,6 +154,7 @@ def calculate_total_experience(text: str) -> dict:
     ranges_max = []
     ranges_min = []
     matched_date_strings = []
+    matched_date_details = []
     year_only_dates = False
 
     def add_range(sy: int, sm_raw: Optional[str], ey: Optional[int], em_raw: Optional[str], pres: bool):
@@ -231,6 +234,7 @@ def calculate_total_experience(text: str) -> dict:
                     em_raw = m.group("em")
                     add_range(sy, sm_raw, ey, em_raw, is_pres)
                     matched_date_strings.append(m.group(0).strip())
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
                 except Exception:
                     continue
 
@@ -241,6 +245,7 @@ def calculate_total_experience(text: str) -> dict:
                     sm_raw = m.group("sm")
                     add_range(sy, sm_raw, None, None, True)
                     matched_date_strings.append(m.group(0).strip())
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
                 except Exception:
                     continue
 
@@ -252,6 +257,7 @@ def calculate_total_experience(text: str) -> dict:
                     ey = None if is_pres else 2000 + int(m.group(2))
                     add_range(sy, None, ey, None, is_pres)
                     matched_date_strings.append(m.group(0).strip())
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
                 except Exception:
                     continue
 
@@ -340,7 +346,8 @@ def calculate_total_experience(text: str) -> dict:
             "tenure_range_years": tenure_range,
             "source": "calculated",
             "year_only_dates": year_only_dates,
-            "date_strings": matched_date_strings
+            "date_strings": matched_date_strings,
+            "date_details": matched_date_details
         }
 
     if explicit_val > 0:
@@ -353,7 +360,8 @@ def calculate_total_experience(text: str) -> dict:
             "tenure_range_years": [exp_r, exp_r],
             "source": "claimed",
             "year_only_dates": False,
-            "date_strings": [explicit_match.group(0).strip()] if explicit_match else []
+            "date_strings": [explicit_match.group(0).strip()] if explicit_match else [],
+            "date_details": [{"date": explicit_match.group(0).strip(), "section": "CLAIMED"}] if explicit_match else []
         }
     return {
         "years": 0.0,
@@ -363,7 +371,8 @@ def calculate_total_experience(text: str) -> dict:
         "tenure_range_years": [0.0, 0.0],
         "source": "none",
         "year_only_dates": False,
-        "date_strings": []
+        "date_strings": [],
+        "date_details": []
     }
 
     return {
