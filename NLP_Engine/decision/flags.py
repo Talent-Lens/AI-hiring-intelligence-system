@@ -12,6 +12,7 @@ def evaluate_flags(
     engine_mode: str = "llm",
     config: Optional[dict] = None,
     candidate_eval: Any = None,
+    unverified_claims_names: Optional[List[str]] = None,
     **kwargs
 ) -> List[Flag]:
     if candidate_evaluation is None and candidate_eval is not None:
@@ -81,6 +82,20 @@ def evaluate_flags(
                 unverified_names.append(name)
             if depth <= thin_depth_thresh:
                 depth_one_or_less += 1
+
+    # Include explicit unverified claims tracked before downgrade
+    if unverified_claims_names:
+        for u_name in unverified_claims_names:
+            if u_name not in unverified_names:
+                unverified_names.append(u_name)
+    upstream_flags_dict = getattr(candidate_evaluation, "flags", {}) if hasattr(candidate_evaluation, "flags") else (candidate_evaluation.get("flags", {}) if isinstance(candidate_evaluation, dict) else {})
+    if isinstance(upstream_flags_dict, dict) and "unverified_quote_downgrades" in upstream_flags_dict:
+        for u_item in upstream_flags_dict["unverified_quote_downgrades"]:
+            u_name = u_item.get("competency", "") if isinstance(u_item, dict) else str(u_item)
+            if u_name and u_name not in unverified_names:
+                unverified_names.append(u_name)
+
+    unverified_count = len(unverified_names)
 
     if unverified_count >= unverif_thresh:
         flags.append(Flag(

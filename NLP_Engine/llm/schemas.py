@@ -1,6 +1,6 @@
 # NLP_Engine/llm/schemas.py
 from typing import List, Optional, Literal, Dict, Any, Tuple
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 
 # Schema Version for cache busting
 SCHEMA_VERSION = "1.2.0"
@@ -95,6 +95,7 @@ class ResumeProfile(BaseModel):
     stated_location: Optional[str] = Field(default=None)
 
 class CompetencyEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(description="Competency name evaluated")
     match_level: Literal["strong", "good", "partial", "transferable", "not_evidenced"] = Field(
         description="Match assessment"
@@ -156,6 +157,23 @@ class ResumeAssessment(BaseModel):
         description="Evidence-grounded evaluations for each requested competency"
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def strip_untrusted_verification_fields(cls, data: Any) -> Any:
+        """Strips unknown or injected verification fields so the model cannot vouch for its own quotes."""
+        if isinstance(data, dict):
+            valid_keys = set(CompetencyEvaluation.model_fields.keys())
+            if "competency_evaluations" in data and isinstance(data["competency_evaluations"], list):
+                stripped_evals = []
+                for item in data["competency_evaluations"]:
+                    if isinstance(item, dict):
+                        stripped_item = {k: v for k, v in item.items() if k in valid_keys}
+                        stripped_evals.append(stripped_item)
+                    else:
+                        stripped_evals.append(item)
+                data["competency_evaluations"] = stripped_evals
+        return data
+
 class EvaluatedCompetency(BaseModel):
     name: str
     source: str
@@ -167,7 +185,7 @@ class EvaluatedCompetency(BaseModel):
     quote_span: Optional[Tuple[int, int]] = None
     verification_source: Optional[str] = Field(
         default=None,
-        description="Source of quote verification ('candidate_evaluator', 'ingest_verifier', or 'verified_fixture')"
+        description="Source of quote verification ('candidate_evaluator' or 'ingest_verifier')"
     )
     reasoning: str
     chunk_similarity: float

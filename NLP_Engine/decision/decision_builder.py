@@ -14,7 +14,7 @@ from .confidence import compute_confidence, evaluate_confidence
 from .flags import evaluate_flags
 from .text_builder import build_insights, build_verdict
 
-ALLOWED_VERIFICATION_SOURCES = ("candidate_evaluator", "ingest_verifier", "verified_fixture")
+ALLOWED_VERIFICATION_SOURCES = ("candidate_evaluator", "ingest_verifier")
 DOWNGRADE_LADDER = {
     "strong": "good",
     "good": "partial",
@@ -110,6 +110,7 @@ def build_decision(
 
     # Sanitize evaluations under strict quote verification policy
     comp_evals = []
+    unverified_claims_names = []
     for comp in raw_comp_evals:
         if hasattr(comp, "model_copy"):
             c = comp.model_copy(deep=True)
@@ -123,6 +124,7 @@ def build_decision(
         quote = getattr(c, "evidence_quote", c.get("evidence_quote", "") if isinstance(c, dict) else "")
         quote_verified = getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False)
         verif_src = getattr(c, "verification_source", c.get("verification_source", None) if isinstance(c, dict) else None)
+        c_name = getattr(c, "name", c.get("name", "") if isinstance(c, dict) else "")
 
         def _set(item, key, val):
             if isinstance(item, dict):
@@ -130,31 +132,42 @@ def build_decision(
             else:
                 setattr(item, key, val)
 
-        # Rule (iv): Strong match with empty quote is downgraded
-        if match_level == "strong" and (not quote or not str(quote).strip()):
-            _set(c, "match_level", "not_evidenced")
-            _set(c, "depth", 0)
+        is_verified = (quote_verified is True) and (verif_src in ALLOWED_VERIFICATION_SOURCES)
+
+        if match_level != "not_evidenced":
+            if not is_verified:
+                unverified_claims_names.append(c_name)
+                downgraded_level = DOWNGRADE_LADDER.get(match_level, "not_evidenced")
+                _set(c, "match_level", downgraded_level)
+                new_depth = max(0, depth - 1) if downgraded_level != "not_evidenced" else 0
+                _set(c, "depth", new_depth)
+                _set(c, "quote_verified", False)
+                _set(c, "verification_source", None)
+                _set(c, "evidence_quote", "")
+                _set(c, "quote_span", None)
+            else:
+                # Strong match with empty quote rule
+                if match_level == "strong" and (not quote or not str(quote).strip()):
+                    unverified_claims_names.append(c_name)
+                    _set(c, "match_level", "not_evidenced")
+                    _set(c, "depth", 0)
+                    _set(c, "quote_verified", False)
+                    _set(c, "verification_source", None)
+                    _set(c, "evidence_quote", "")
+                    _set(c, "quote_span", None)
+        else:
+            _set(c, "evidence_quote", "")
+            _set(c, "quote_span", None)
             _set(c, "quote_verified", False)
             _set(c, "verification_source", None)
-            _set(c, "quote_span", None)
-        elif quote_verified and (verif_src not in ALLOWED_VERIFICATION_SOURCES):
-            # Rule (i): quote_verified=True without valid verification_source is treated as unverified
-            _set(c, "quote_verified", False)
-            _set(c, "verification_source", None)
-            _set(c, "quote_span", None)
-            downgraded_level = DOWNGRADE_LADDER.get(match_level, "not_evidenced")
-            _set(c, "match_level", downgraded_level)
-            _set(c, "depth", max(0, depth - 1))
-        elif not quote_verified:
-            # Not verified
-            _set(c, "verification_source", None)
-            _set(c, "quote_span", None)
 
         comp_evals.append(c)
 
     # Wrap sanitized evaluations into an evaluation container for flags and confidence
     eval_for_flags = candidate_evaluation
     if candidate_evaluation is not None:
+        if hasattr(candidate_evaluation, "competency_evaluations"):
+            candidate_evaluation.competency_evaluations = comp_evals
         if hasattr(candidate_evaluation, "model_copy"):
             eval_for_flags = candidate_evaluation.model_copy(update={"competency_evaluations": comp_evals})
         elif isinstance(candidate_evaluation, dict):
@@ -174,7 +187,15 @@ def build_decision(
     )
 
     eligibility_res = check_eligibility(constraints, resume_facts, config=cfg)
-    flags = evaluate_flags(eval_for_flags, resume_facts, jd_sufficiency, seniority, engine_mode="llm", config=cfg)
+    flags = evaluate_flags(
+        eval_for_flags,
+        resume_facts,
+        jd_sufficiency,
+        seniority,
+        engine_mode="llm",
+        config=cfg,
+        unverified_claims_names=unverified_claims_names
+    )
 
     # Confidence calculation
     conf_score, conf_label, needs_review = evaluate_confidence(
