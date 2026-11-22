@@ -135,7 +135,11 @@ def evaluate_from_reply(
     eval_dict = raw_data.get("evaluation", raw_data)
 
     # 2. Schema validation via ResumeAssessment (model_validator strips untrusted verification fields)
-    assessment = ResumeAssessment.model_validate(eval_dict)
+    from pydantic import ValidationError
+    try:
+        assessment = ResumeAssessment.model_validate(eval_dict)
+    except ValidationError as e:
+        raise ValueError(f"Schema Validation Failure against ResumeAssessment:\n{e}") from e
 
     # 3. Setup QuoteVerifier & structures
     quote_verifier = QuoteVerifier()
@@ -211,7 +215,8 @@ def evaluate_from_reply(
                     downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
                     eval_item.match_level = downgraded_level
                     eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
-                    flags_dict.setdefault("unverified_quote_downgrades", []).append(
+                    flags_dict.setdefault("unverified_quote_downgrades", []).append(c_name)
+                    flags_dict.setdefault("unverified_quote_details", []).append(
                         {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
                     )
                     quote_verified = False
