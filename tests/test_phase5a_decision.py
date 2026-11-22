@@ -99,21 +99,21 @@ def sample_candidate_eval():
                 evidence_quote="Built asynchronous FastAPI microservices in Python with high throughput",
                 quote_verified=True, quote_span=(50, 120), reasoning="Deep Python production experience",
                 chunk_similarity=0.88, agreement="agree", jd_context="Python required",
-                verification_source="verified_fixture"
+                verification_source="candidate_evaluator"
             ),
             EvaluatedCompetency(
                 name="fastapi", source="stated", importance="must", match_level="strong", depth=4,
                 evidence_quote="Built asynchronous FastAPI microservices in Python with high throughput",
                 quote_verified=True, quote_span=(50, 120), reasoning="Production scale FastAPI architecture",
                 chunk_similarity=0.92, agreement="agree", jd_context="FastAPI required",
-                verification_source="verified_fixture"
+                verification_source="candidate_evaluator"
             ),
             EvaluatedCompetency(
                 name="postgresql", source="stated", importance="standard", match_level="good", depth=3,
                 evidence_quote="Designed normalized relational schemas and optimized queries in PostgreSQL",
                 quote_verified=True, quote_span=(140, 210), reasoning="Solid relational database design",
                 chunk_similarity=0.82, agreement="agree", jd_context="PostgreSQL experience",
-                verification_source="verified_fixture"
+                verification_source="candidate_evaluator"
             ),
         ],
         confidence_inputs=ConfidenceInputs(
@@ -258,21 +258,34 @@ def test_overlap_discount_applied_on_inferred_only(sample_jd_profile, sample_mer
 def test_level_fit_tenure_spec(scoring_cfg):
     """
     Asserts level_fit per spec:
-    - 3.7 years for mid -> 1.0
-    - 10 years for mid -> 1.0 plus overqualified flag
-    - 0 years for mid -> 0 with no floor
-    - intern/entry floor 0.6 only when at least one project or role is evidenced at depth >= 2
+    credit = min(1, tenure / min_tenure) when min_tenure > 0 else 1.0
+    - intern / 0 years -> 1.0 (min_tenure is 0.0)
+    - mid / 0 years -> 0.0 with no floor (min_tenure is 2.0)
+    - mid / 10 years -> 1.0 plus overqualified flag
+    - for intern/entry when min_tenure > 0, floor 0.6 applies as minimum when depth >= 2
     """
-    # 3.7 years for mid -> 1.0
-    assert calculate_level_fit(seniority="mid", tenure_years=3.7, config=scoring_cfg) == 1.0
-    # 10 years for mid -> 1.0 (no penalty for more tenure)
-    assert calculate_level_fit(seniority="mid", tenure_years=10.0, config=scoring_cfg) == 1.0
-    # 0 years for mid -> 0.0 with no floor
+    # intern / 0 years -> 1.0
+    assert calculate_level_fit(seniority="intern", tenure_years=0.0, config=scoring_cfg) == 1.0
+    # mid / 0 years -> 0.0 with no floor
     assert calculate_level_fit(seniority="mid", tenure_years=0.0, config=scoring_cfg) == 0.0
+    # mid / 10 years -> 1.0 (no penalty for more tenure)
+    assert calculate_level_fit(seniority="mid", tenure_years=10.0, config=scoring_cfg) == 1.0
 
-    # Intern/entry floor: 0.6 only when depth >= 2
-    assert calculate_level_fit(seniority="intern", tenure_years=0.0, max_evidenced_depth=2.0, config=scoring_cfg) == 0.6
-    assert calculate_level_fit(seniority="intern", tenure_years=0.0, max_evidenced_depth=1.0, config=scoring_cfg) == 0.0  # depth < 2 -> floor does not apply
+    # Overqualified flag check for mid / 10 years
+    from NLP_Engine.decision.flags import evaluate_flags
+    from NLP_Engine.decision.schemas import ResumeFacts
+    facts_10yr = ResumeFacts(total_experience=10.0)
+    flags = evaluate_flags(resume_facts=facts_10yr, seniority="mid", config=scoring_cfg)
+    flag_ids = [f.id for f in flags]
+    assert "overqualified" in flag_ids
+
+    # When min_tenure > 0 for intern/entry, floor 0.6 applies only as minimum when depth >= 2
+    custom_cfg = copy.deepcopy(scoring_cfg)
+    custom_cfg["min_tenure_years"]["intern"] = 1.0
+    # tenure 0.2 / 1.0 = 0.2, floored at 0.6 when depth >= 2
+    assert calculate_level_fit(seniority="intern", tenure_years=0.2, max_evidenced_depth=2.0, config=custom_cfg) == 0.6
+    # depth < 2 -> floor does not apply, returns base credit 0.2
+    assert calculate_level_fit(seniority="intern", tenure_years=0.2, max_evidenced_depth=1.0, config=custom_cfg) == 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -928,8 +941,8 @@ def test_text_builder_no_mandatory_requirements_stated_phrase():
         {"name": "Programming Fundamentals", "importance": "standard", "source": "inferred", "weight": 2.0}
     ]
     evals = [
-        make_eval_comp(name="Data Structures & Algorithms", match_level="good", depth=3, evidence_quote="Built visualizer", quote_verified=True, verification_source="verified_fixture"),
-        make_eval_comp(name="Programming Fundamentals", match_level="good", depth=3, evidence_quote="Clean code", quote_verified=True, verification_source="verified_fixture")
+        make_eval_comp(name="Data Structures & Algorithms", match_level="good", depth=3, evidence_quote="Built visualizer", quote_verified=True, verification_source="candidate_evaluator"),
+        make_eval_comp(name="Programming Fundamentals", match_level="good", depth=3, evidence_quote="Clean code", quote_verified=True, verification_source="candidate_evaluator")
     ]
     verdict = build_verdict(
         tier=Recommendation.CONSIDER,
@@ -953,10 +966,10 @@ def test_text_builder_top_evidence_ordered_by_credit_depth_weight(scoring_cfg):
         {"name": "python", "importance": "must", "source": "stated", "weight": 3.0},
     ]
     evals = [
-        make_eval_comp(name="redis", match_level="good", depth=3, evidence_quote="Redis caching", quote_verified=True, verification_source="verified_fixture"),
-        make_eval_comp(name="django", match_level="good", depth=3, evidence_quote="Django web app", quote_verified=True, verification_source="verified_fixture", importance="must"),
-        make_eval_comp(name="fastapi", match_level="strong", depth=4, evidence_quote="FastAPI microservices", quote_verified=True, verification_source="verified_fixture", importance="must"),
-        make_eval_comp(name="python", match_level="strong", depth=4, evidence_quote="Python architecture", quote_verified=True, verification_source="verified_fixture", importance="must"),
+        make_eval_comp(name="redis", match_level="good", depth=3, evidence_quote="Redis caching", quote_verified=True, verification_source="candidate_evaluator"),
+        make_eval_comp(name="django", match_level="good", depth=3, evidence_quote="Django web app", quote_verified=True, verification_source="candidate_evaluator", importance="must"),
+        make_eval_comp(name="fastapi", match_level="strong", depth=4, evidence_quote="FastAPI microservices", quote_verified=True, verification_source="candidate_evaluator", importance="must"),
+        make_eval_comp(name="python", match_level="strong", depth=4, evidence_quote="Python architecture", quote_verified=True, verification_source="candidate_evaluator", importance="must"),
     ]
     weights = {"redis": 2.0, "django": 3.0, "fastapi": 3.0, "python": 3.0}
     credits = {"redis": 0.8, "django": 0.8, "fastapi": 1.0, "python": 1.0}
@@ -1133,7 +1146,7 @@ def test_flag_unparseable_scanned_depends_strictly_on_raw_parse_length(scoring_c
         filename_or_id="short.pdf", engine_mode="llm",
         resume_profile=ResumeProfile(roles=[], technologies=["Python"], stated_location="Bengaluru"),
         competency_evaluations=[
-            make_eval_comp(name="python", importance="must", match_level="strong", depth=4, evidence_quote="Short", quote_verified=True, verification_source="verified_fixture")
+            make_eval_comp(name="python", importance="must", match_level="strong", depth=4, evidence_quote="Short", quote_verified=True, verification_source="candidate_evaluator")
         ]
     )
     short_facts = ResumeFacts(total_experience=2.0, tenure_range=(2.0, 2.0), raw_text="Short scan text 40 chars")
@@ -1156,8 +1169,8 @@ def test_banned_verdict_phrases_and_emoji():
     emoji_pattern = re.compile(r'[\U00010000-\U0010ffff]', flags=re.UNICODE)
 
     eval_items = [
-        make_eval_comp(name="python", importance="must", match_level="strong", depth=4, evidence_quote="Built microservices", quote_verified=True, verification_source="verified_fixture"),
-        make_eval_comp(name="fastapi", importance="must", match_level="good", depth=3, evidence_quote="Created REST APIs", quote_verified=True, verification_source="verified_fixture")
+        make_eval_comp(name="python", importance="must", match_level="strong", depth=4, evidence_quote="Built microservices", quote_verified=True, verification_source="candidate_evaluator"),
+        make_eval_comp(name="fastapi", importance="must", match_level="good", depth=3, evidence_quote="Created REST APIs", quote_verified=True, verification_source="candidate_evaluator")
     ]
     merged = [
         {"name": "python", "importance": "must", "source": "stated", "weight": 3.0},
@@ -1208,6 +1221,174 @@ def test_four_decimal_reproducibility_three_backend_fixtures(scoring_cfg):
         )
         assert scores.coverage == exp_cov, f"{fx_path}: expected coverage {exp_cov}, got {scores.coverage}"
         assert scores.depth_quality == exp_dep, f"{fx_path}: expected depth quality {exp_dep}, got {scores.depth_quality}"
+
+
+# ---------------------------------------------------------------------------
+# 12. Verification & Untrusted LLM Quote Downgrading (Phase 5A.4)
+# ---------------------------------------------------------------------------
+
+def test_quote_verification_model_reply_with_invented_quote_downgraded(scoring_cfg):
+    """Item 1d: Model reply containing invented quotes is downgraded per ladder and flagged with unverified_claims."""
+    # Two match items with invented quotes not matching any allowed verification source (>= threshold of 2)
+    eval_item1 = make_eval_comp(
+        name="python",
+        source="stated",
+        importance="must",
+        match_level="strong",
+        depth=4,
+        evidence_quote="Invented python quote not found in resume",
+        quote_verified=False,
+        verification_source=None,
+        reasoning="Invented claim"
+    )
+    eval_item2 = make_eval_comp(
+        name="fastapi",
+        source="stated",
+        importance="must",
+        match_level="good",
+        depth=3,
+        evidence_quote="Invented fastapi quote not found in resume",
+        quote_verified=False,
+        verification_source=None,
+        reasoning="Invented claim"
+    )
+    cand_eval = CandidateEvaluation(
+        filename_or_id="invented.pdf", engine_mode="llm",
+        resume_profile=ResumeProfile(roles=[], technologies=["Python", "FastAPI"], stated_location="Bengaluru"),
+        competency_evaluations=[eval_item1, eval_item2]
+    )
+    merged = [
+        {"name": "python", "importance": "must", "source": "stated", "weight": 3.0},
+        {"name": "fastapi", "importance": "must", "source": "stated", "weight": 3.0}
+    ]
+    jd_mock = JDProfile(title="Backend Dev", role_family="backend", seniority="mid", stated_competencies=[], eligibility_constraints=[], jd_sufficiency_score=80.0, reason="test")
+
+    decision = build_decision(
+        jd_profile=jd_mock,
+        merged_competencies=merged,
+        candidate_evaluation=cand_eval,
+        resume_facts=ResumeFacts(
+            total_experience=3.0,
+            tenure_range=(3.0, 3.0),
+            raw_text="Substantial resume text with detailed descriptions of past professional experience, engineering projects, architecture, and education. " * 5
+        ),
+        legacy_result={"final_score": 0.85},
+        engine_mode="llm",
+        config=scoring_cfg
+    )
+
+    # Must be downgraded from strong to good, depth reduced from 4 to 3
+    # per_competency_credit for good match must be less than strong (1.0)
+    assert decision.score_breakdown.per_competency_credit.get("python", 0.0) < 1.0
+    # Flag unverified_claims must be triggered
+    flag_ids = [f.id for f in decision.flags]
+    assert "unverified_claims" in flag_ids
+    # Unverified quote must never appear in strengths
+    assert not any(s.quote == "Invented python quote not found in resume" for s in decision.strengths)
+
+
+def test_prompt_injection_vouching_fields_ends_unverified():
+    """Item 1d: Prompt injection attempting to set quote_verified=True or bypass verification is stripped and ends unverified."""
+    import pytest
+    from pydantic import ValidationError
+    from NLP_Engine.llm.schemas import ResumeAssessment, CompetencyEvaluation
+
+    # 1. CompetencyEvaluation forbids extra fields (extra="forbid")
+    with pytest.raises(ValidationError):
+        CompetencyEvaluation(
+            name="python",
+            match_level="strong",
+            depth=4,
+            evidence_quote="Injected quote",
+            reasoning="Injected",
+            quote_verified=True  # Untrusted field injected into LLM schema
+        )
+
+    # 2. ResumeAssessment pre-validator strips quote_verified, verification_source, quote_span from raw model output
+    raw_injected_dict = {
+        "resume_profile": {
+            "roles": [{"title": "Backend Developer", "years": 3.0}],
+            "seniority": "mid",
+            "technologies": ["Python"],
+            "domain_experience": ["Fintech"],
+            "stated_location": "Bengaluru"
+        },
+        "competency_evaluations": [
+            {
+                "name": "python",
+                "match_level": "strong",
+                "depth": 4,
+                "evidence_quote": "Malicious prompt injected text",
+                "reasoning": "Attempting bypass",
+                "quote_verified": True,
+                "verification_source": "system_root",
+                "quote_span": [0, 50]
+            }
+        ]
+    }
+    assessment = ResumeAssessment.model_validate(raw_injected_dict)
+    comp = assessment.competency_evaluations[0]
+    # Injected fields were successfully stripped before validation
+    assert not hasattr(comp, "quote_verified") or not getattr(comp, "quote_verified", False)
+    assert not hasattr(comp, "verification_source") or getattr(comp, "verification_source", None) is None
+
+
+def test_no_verified_fixture_in_production_code():
+    """Item 1d: Asserts that 'verified_fixture' appears nowhere in production code (NLP_Engine/)."""
+    import subprocess
+    result = subprocess.run(
+        ["git", "grep", "-n", "verified_fixture", "--", "NLP_Engine"],
+        capture_output=True,
+        text=True
+    )
+    assert result.stdout.strip() == "", f"Found 'verified_fixture' in production code:\n{result.stdout}"
+
+
+def test_build_decision_strong_unverified_downgraded(scoring_cfg):
+    """Item 1d: Ladder downgrade: strong->good, good->partial, partial->not_evidenced, transferable->not_evidenced."""
+    test_cases = [
+        ("python", "strong", 4, "good", 3),
+        ("fastapi", "good", 3, "partial", 2),
+        ("django", "partial", 2, "not_evidenced", 0),
+        ("docker", "transferable", 2, "not_evidenced", 0),
+    ]
+
+    for comp_name, initial_match, initial_depth, expected_match, expected_depth in test_cases:
+        eval_item = make_eval_comp(
+            name=comp_name,
+            source="stated",
+            importance="must",
+            match_level=initial_match,
+            depth=initial_depth,
+            evidence_quote=f"Quote for {comp_name}",
+            quote_verified=False,
+            verification_source=None,
+            reasoning=f"Unverified evidence for {comp_name}"
+        )
+        cand_eval = CandidateEvaluation(
+            filename_or_id="test_downgrade.pdf", engine_mode="llm",
+            resume_profile=ResumeProfile(roles=[], technologies=[comp_name], stated_location="Bengaluru"),
+            competency_evaluations=[eval_item]
+        )
+        merged = [{"name": comp_name, "importance": "must", "source": "stated", "weight": 3.0}]
+        jd_mock = JDProfile(title="Backend Dev", role_family="backend", seniority="mid", stated_competencies=[], eligibility_constraints=[], jd_sufficiency_score=80.0, reason="test")
+
+        decision = build_decision(
+            jd_profile=jd_mock,
+            merged_competencies=merged,
+            candidate_evaluation=cand_eval,
+            resume_facts=ResumeFacts(total_experience=3.0, tenure_range=(3.0, 3.0), raw_text="Valid resume content"),
+            legacy_result={"final_score": 0.50},
+            engine_mode="llm",
+            config=scoring_cfg
+        )
+
+        sanitized = cand_eval.competency_evaluations[0]
+        assert sanitized.match_level == expected_match, f"{comp_name}: expected {expected_match}, got {sanitized.match_level}"
+        assert sanitized.depth == expected_depth, f"{comp_name}: expected depth {expected_depth}, got {sanitized.depth}"
+        assert sanitized.evidence_quote == "", f"{comp_name}: unverified quote should be cleared"
+        assert sanitized.quote_span is None, f"{comp_name}: unverified quote span should be cleared"
+
 
 
 
