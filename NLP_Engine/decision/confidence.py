@@ -1,6 +1,14 @@
 # NLP_Engine/decision/confidence.py
-from typing import Dict, Any, Tuple, Optional, List
+from typing import Dict, Any, Tuple, Optional, List, NamedTuple
 from .scorer import load_scoring_config
+
+
+class ConfidenceResult(NamedTuple):
+    confidence_raw: float
+    confidence: float
+    confidence_label: str
+    caps_applied: List[str]
+    needs_review: bool
 
 
 def evaluate_confidence(
@@ -12,7 +20,7 @@ def evaluate_confidence(
     engine_mode: str = "llm",
     config: Optional[dict] = None,
     **kwargs
-) -> Tuple[float, str, bool]:
+) -> ConfidenceResult:
     cfg = config or load_scoring_config()
     conf_cfg = cfg.get("confidence", {})
     weights = conf_cfg.get("weights", {
@@ -30,7 +38,13 @@ def evaluate_confidence(
     sparse_threshold = float(caps.get("sparse_jd_sufficiency_threshold", 40.0))
 
     if engine_mode == "legacy":
-        return 0.35, "low", True
+        return ConfidenceResult(
+            confidence_raw=0.35,
+            confidence=0.35,
+            confidence_label="low",
+            caps_applied=["legacy_engine_mode"],
+            needs_review=True
+        )
 
     conf_inputs = getattr(candidate_eval, "confidence_inputs", None)
     comp_evals = getattr(candidate_eval, "competency_evaluations", []) if hasattr(candidate_eval, "competency_evaluations") else (candidate_eval.get("competency_evaluations", []) if isinstance(candidate_eval, dict) else [])
@@ -85,24 +99,31 @@ def evaluate_confidence(
         (w_agr * norm_agree) +
         (w_com * resume_completeness)
     )
-    conf_score = round(max(0.0, min(1.0, raw_conf)), 2)
+    conf_raw = round(max(0.0, min(1.0, raw_conf)), 2)
 
-    # Determine label
-    if conf_score >= cutoffs.get("high", 0.75):
+    # Determine base label from raw confidence
+    high_cutoff = float(cutoffs.get("high", 0.75))
+    med_cutoff = float(cutoffs.get("medium", 0.50))
+
+    if conf_raw >= high_cutoff:
         label = "high"
-    elif conf_score >= cutoffs.get("medium", 0.50):
+    elif conf_raw >= med_cutoff:
         label = "medium"
     else:
         label = "low"
+
+    caps_applied = []
 
     # Caps (lowest-bound applies)
     # Cap 1: Sparse JD caps at medium
     if jd_sufficiency < sparse_threshold and label == "high":
         label = "medium"
+        caps_applied.append(f"sparse_jd (<{sparse_threshold})")
 
     # Cap 2: Short resume word count (< 150 words) caps at medium
     if resume_word_count < 150 and label == "high":
         label = "medium"
+        caps_applied.append("short_resume (<150 words)")
 
     # Cap 3: All-unknown eligibility caps at medium
     if eligibility is not None:
@@ -110,14 +131,32 @@ def evaluate_confidence(
         unknowns = getattr(eligibility, "unknowns", [])
         if unknowns and len(unknowns) == len(items) and len(items) > 0 and label == "high":
             label = "medium"
+            caps_applied.append("all_unknown_eligibility")
 
     # Cap 4: Unverified quotes share caps confidence
     unverif_med_thresh = float(conf_cfg.get("unverified_medium_threshold", 0.25))
     unverif_low_thresh = float(conf_cfg.get("unverified_low_threshold", 0.50))
     if unverified_share >= unverif_low_thresh:
         label = "low"
+        caps_applied.append(f"unverified_share >= {unverif_low_thresh:.2f}")
     elif unverified_share >= unverif_med_thresh and label == "high":
         label = "medium"
+        caps_applied.append(f"unverified_share >= {unverif_med_thresh:.2f}")
+
+    # Numeric value after caps: never above the ceiling of the final label
+    conf_capped = conf_raw
+    if label == "low":
+        ceiling = round(med_cutoff - 0.01, 2)  # 0.49
+        if conf_capped > ceiling:
+            conf_capped = ceiling
+            if not any(c.startswith("capped_to_label_ceiling") for c in caps_applied):
+                caps_applied.append(f"capped_to_label_ceiling ({ceiling})")
+    elif label == "medium":
+        ceiling = round(high_cutoff - 0.01, 2)  # 0.74
+        if conf_capped > ceiling:
+            conf_capped = ceiling
+            if not any(c.startswith("capped_to_label_ceiling") for c in caps_applied):
+                caps_applied.append(f"capped_to_label_ceiling ({ceiling})")
 
     # Check review triggers
     flag_ids = [getattr(f, "id", f.get("id", "") if isinstance(f, dict) else "") for f in (flags or [])]
@@ -132,7 +171,13 @@ def evaluate_confidence(
     if "unverified_claims" in flag_ids:
         needs_review = True
 
-    return conf_score, label, needs_review
+    return ConfidenceResult(
+        confidence_raw=conf_raw,
+        confidence=conf_capped,
+        confidence_label=label,
+        caps_applied=caps_applied,
+        needs_review=needs_review
+    )
 
 
 def compute_confidence(
@@ -143,7 +188,7 @@ def compute_confidence(
     flags: List[Any],
     engine_mode: str = "llm",
     config: Optional[dict] = None
-) -> Tuple[float, str, bool]:
+) -> ConfidenceResult:
     """Compatibility wrapper around evaluate_confidence."""
     return evaluate_confidence(
         candidate_eval=None,

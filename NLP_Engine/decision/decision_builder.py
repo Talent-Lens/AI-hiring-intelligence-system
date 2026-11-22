@@ -93,8 +93,10 @@ def build_decision(
         return CandidateDecision(
             fit_score=fit_score,
             recommendation=tier,
+            confidence_raw=0.35,
             confidence_score=0.35,
             confidence_label="low",
+            caps_applied=["legacy_engine_mode"],
             needs_review=True,
             score_breakdown=score_bd,
             eligibility=eligibility_res,
@@ -132,15 +134,22 @@ def build_decision(
             else:
                 setattr(item, key, val)
 
+        unverified_policy = str(cfg.get("unverified_claim_policy", "zero_credit")).lower().strip()
         is_verified = (quote_verified is True) and (verif_src in ALLOWED_VERIFICATION_SOURCES)
 
         if match_level != "not_evidenced":
             if not is_verified:
                 unverified_claims_names.append(c_name)
-                downgraded_level = DOWNGRADE_LADDER.get(match_level, "not_evidenced")
-                _set(c, "match_level", downgraded_level)
-                new_depth = max(0, depth - 1) if downgraded_level != "not_evidenced" else 0
-                _set(c, "depth", new_depth)
+                _set(c, "model_claimed_level", match_level)
+                _set(c, "model_claimed_depth", int(depth))
+                if unverified_policy == "ladder":
+                    downgraded_level = DOWNGRADE_LADDER.get(match_level, "not_evidenced")
+                    _set(c, "match_level", downgraded_level)
+                    new_depth = max(0, depth - 1) if downgraded_level != "not_evidenced" else 0
+                    _set(c, "depth", new_depth)
+                else:  # "zero_credit" default
+                    _set(c, "match_level", "not_evidenced")
+                    _set(c, "depth", 0)
                 _set(c, "quote_verified", False)
                 _set(c, "verification_source", None)
                 _set(c, "evidence_quote", "")
@@ -149,6 +158,8 @@ def build_decision(
                 # Strong match with empty quote rule
                 if match_level == "strong" and (not quote or not str(quote).strip()):
                     unverified_claims_names.append(c_name)
+                    _set(c, "model_claimed_level", match_level)
+                    _set(c, "model_claimed_depth", int(depth))
                     _set(c, "match_level", "not_evidenced")
                     _set(c, "depth", 0)
                     _set(c, "quote_verified", False)
@@ -198,7 +209,7 @@ def build_decision(
     )
 
     # Confidence calculation
-    conf_score, conf_label, needs_review = evaluate_confidence(
+    conf_res = evaluate_confidence(
         candidate_eval=eval_for_flags,
         eligibility=eligibility_res,
         jd_sufficiency=jd_sufficiency,
@@ -207,6 +218,11 @@ def build_decision(
         engine_mode="llm",
         config=cfg
     )
+    conf_raw = conf_res.confidence_raw
+    conf_score = conf_res.confidence
+    conf_label = conf_res.confidence_label
+    caps_applied = conf_res.caps_applied
+    needs_review = conf_res.needs_review
 
     # 1. Base tier from fit_score
     fit_score = score_bd.fit_score
@@ -277,8 +293,10 @@ def build_decision(
     return CandidateDecision(
         fit_score=fit_score,
         recommendation=tier,
+        confidence_raw=conf_raw,
         confidence_score=conf_score,
         confidence_label=conf_label,
+        caps_applied=caps_applied,
         needs_review=needs_review,
         score_breakdown=score_bd,
         eligibility=eligibility_res,

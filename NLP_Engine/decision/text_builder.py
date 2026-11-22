@@ -186,7 +186,14 @@ def build_insights(
             loss = w * (1.0 - c)
             transferred_from = extract_transferred_from(ev_reasoning) if match_level == "transferable" else None
 
-            if match_level == "not_evidenced":
+            model_claimed_level = getattr(ev, "model_claimed_level", ev.get("model_claimed_level", None) if isinstance(ev, dict) else None)
+
+            if model_claimed_level and not is_trusted_verified:
+                reasoning = "rated by the model but not verifiable in the resume text"
+                c_quote = ""
+                c_span = None
+                r_depth = f"unverified ({model_claimed_level})"
+            elif match_level == "not_evidenced":
                 reasoning = "Not evidenced in the resume"
                 c_quote = ""
                 c_span = None

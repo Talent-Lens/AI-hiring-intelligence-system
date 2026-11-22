@@ -66,8 +66,10 @@ class GroundedInsight(BaseModel):
 class CandidateDecision(BaseModel):
     fit_score: float = Field(ge=0.0, le=100.0)
     recommendation: Recommendation
+    confidence_raw: float = Field(default=0.0, ge=0.0, le=1.0)
     confidence_score: float = Field(ge=0.0, le=1.0)
     confidence_label: Literal["high", "medium", "low"]
+    caps_applied: List[str] = Field(default_factory=list)
     needs_review: bool = False
     score_breakdown: ScoreBreakdown
     eligibility: EligibilityResult

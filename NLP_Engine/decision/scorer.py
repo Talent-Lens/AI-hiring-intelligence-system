@@ -53,19 +53,12 @@ def calculate_level_fit(
     sen = seniority.lower().strip()
     min_years = float(min_tenure_map.get(sen, 2.0))
 
+    # Spec: credit = min(1.0, tenure/min) when min > 0 else 1.0.
+    # No floor for mid/senior/lead; for intern/entry min_years is 0.0 so credit is 1.0.
     if min_years <= 0.0:
         base_credit = 1.0
     else:
         base_credit = min(1.0, tenure_years / min_years)
-
-    # intern/entry floor 0.6 applies only as a minimum when the resume evidences a project or role at depth >= 2
-    if sen in ["intern", "entry"]:
-        floor_val = float(level_fit_cfg.get("floor_for_intern_entry", 0.6))
-        min_depth_for_floor = float(level_fit_cfg.get("min_depth_for_floor", 2.0))
-        if max_evidenced_depth >= min_depth_for_floor:
-            return round(max(base_credit, floor_val), 4)
-        else:
-            return round(base_credit, 4)
 
     return round(base_credit, 4)
 

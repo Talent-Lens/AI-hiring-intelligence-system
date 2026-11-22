@@ -3,6 +3,7 @@
 # Note: All numerical parameters below are STARTING VALUES for Phase 5A calibration
 
 scoring_version: "1.0.0"
+unverified_claim_policy: "zero_credit" # "zero_credit" (default) or "ladder"
 
 thresholds:
   min_concrete_skills_for_rule_score: 4 # starting value
@@ -69,8 +70,7 @@ max_tenure_years:
   lead: 20.0 # starting value
 
 level_fit:
-  floor_for_intern_entry: 0.6 # starting value
-  min_depth_for_floor: 2.0 # starting value
+  # min_tenure for intern/entry is 0.0, so credit is 1.0; no artificial floor for mid/senior/lead
   overqualified_multiplier: 2.5 # starting value
 
 legacy_signal:

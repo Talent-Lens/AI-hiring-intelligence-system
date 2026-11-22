@@ -175,6 +175,7 @@ class ResumeAssessment(BaseModel):
         return data
 
 class EvaluatedCompetency(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
     name: str
     source: str
     importance: str
@@ -192,6 +193,8 @@ class EvaluatedCompetency(BaseModel):
     agreement: str
     jd_context: Optional[str] = Field(default="")
     overlaps_with: List[str] = Field(default_factory=list)
+    model_claimed_level: Optional[str] = Field(default=None, description="Original LLM claimed match level before verification check")
+    model_claimed_depth: Optional[int] = Field(default=None, description="Original LLM claimed depth before verification check")
 
     @field_validator("importance", mode="before")
     @classmethod
