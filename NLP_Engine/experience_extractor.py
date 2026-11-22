@@ -128,17 +128,21 @@ def calculate_total_experience(text: str) -> dict:
     # Separator: –, —, -, "to" (only when not "to date"), "till" (only when not "till date")
     separator = r"(?:–|—|-|\bto(?!\s+date)\b|\btill(?!\s+date)\b)"
 
+    # Optional day of month prefixes and suffixes (e.g., "1 June 2026", "15 Jun 2025", "3 March 2026", "June 1, 2026")
+    day_prefix = r"(?:(?:\b(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s\-\./]+))"
+    day_suffix = r"(?:(?:[\s\-\./,]+(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?))"
+
     # Pattern A — captures: (sm, sy, em, ey, present_flag)
     main_pattern = (
-        rf"(?:(?P<sm>{month_word}|{month_num})[/\-\.\s]{{1,3}})?"
+        rf"(?:{day_prefix}?(?P<sm>{month_word}|{month_num}){day_suffix}?[/\-\.\s]{{1,3}})?"
         rf"(?P<sy>{year_4})"
         rf"\s*{separator}\s*"
-        rf"(?:(?:(?P<em>{month_word}|{month_num})[/\-\.\s]{{1,3}})?(?P<ey>{year_4})|(?P<pres>{PRESENT_WORDS}))"
+        rf"(?:(?:{day_prefix}?(?P<em>{month_word}|{month_num}){day_suffix}?[/\-\.\s]{{1,3}})?(?P<ey>{year_4})|(?P<pres>{PRESENT_WORDS}))"
     )
 
     # Pattern B — "YEAR till/to date" with no dash separator (common in Indian CVs)
     present_only_pattern = (
-        rf"(?:(?P<sm>{month_word}|{month_num})[/\-\.\s]{{1,3}})?"
+        rf"(?:{day_prefix}?(?P<sm>{month_word}|{month_num}){day_suffix}?[/\-\.\s]{{1,3}})?"
         rf"(?P<sy>{year_4})\s+(?P<pres>{PRESENT_WORDS})"
     )
 
@@ -212,7 +216,7 @@ def calculate_total_experience(text: str) -> dict:
 
     for tag, seg_text in segments:
         # Always skip education section — degree years cause false positives
-        if tag in ("EDU", "CERTS"):
+        if tag in ("EDU", "CERTS", "EDUCATION", "CERTIFICATIONS"):
             continue
 
         # Also ignore lines mentioning explicit degree / education keywords
@@ -401,7 +405,8 @@ def split_resume_into_sections(text: str) -> dict:
         ("INTERNSHIP",     r"(?m)^[\s•\-\d\.]*(?:INTERNSHIP|INTERNSHIPS|TRAINEE|VOLUNTEER|VOLUNTEERING)\b"),
         ("RESEARCH",       r"(?m)^[\s•\-\d\.]*(?:RESEARCH|PUBLICATIONS|ACHIEVEMENTS|AWARDS|HONORS|HONOURS|ACCOMPLISHMENTS)\b"),
         ("SKILLS",         r"(?m)^[\s•\-\d\.]*(?:SKILLS|TECHNICAL SKILLS|CORE COMPETENCIES|KEY COMPETENCIES|PROFICIENCIES|AREAS OF EXPERTISE)\b"),
-        ("CERTIFICATIONS", r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|EDUCATION|LICENSES?|QUALIFICATIONS?)\b"),
+        ("EDU",            r"(?m)^[\s•\-\d\.]*(?:EDUCATION|ACADEMIC BACKGROUND|SCHOLASTIC|ACADEMIC QUALIFICATIONS)\b"),
+        ("CERTIFICATIONS", r"(?m)^[\s•\-\d\.]*(?:CERTIFICATIONS?|CERTIFICATES?|COURSES?|LICENSES?|QUALIFICATIONS?)\b"),
         ("SUMMARY",        r"(?m)^[\s•\-\d\.]*(?:SUMMARY|OBJECTIVE|PROFILE|ABOUT ME|CAREER OBJECTIVE|PROFESSIONAL SUMMARY|PERSONAL STATEMENT)\b"),
         ("KEYWORDS",       r"(?m)^[\s•\-\d\.]*(?:KEYWORDS|TOOLS|TECHNOLOGIES|TECH STACK)\b"),
     ]
@@ -428,6 +433,14 @@ def split_resume_into_sections(text: str) -> dict:
             sections[tag] += "\n" + content
         else:
             sections[tag] = content
+
+    # Maintain dual alias for EDU / EDUCATION
+    if "EDU" in sections and "EDUCATION" not in sections:
+        sections["EDUCATION"] = sections["EDU"]
+    elif "EDUCATION" in sections and "EDU" not in sections:
+        sections["EDU"] = sections["EDUCATION"]
+
+    return sections
 
     return sections
 
