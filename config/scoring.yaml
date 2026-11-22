@@ -103,6 +103,11 @@ settings:
   use_fit_score_as_final_score: false
   max_sync_llm_resumes: 10 # starting value
 
+uploads:
+  resume_uploads_dir: "uploads/resumes"
+  video_uploads_dir: "uploads/recordings"
+  max_non_printable_ratio: 0.05
+
 location_aliases:
   bengaluru: ["bangalore", "blr", "bengaluru"]
   mumbai: ["bombay", "mumbai"]

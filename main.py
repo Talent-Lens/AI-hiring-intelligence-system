@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Tuple, Optional
 
 from NLP_Engine.job_parser import build_job_data
 from NLP_Engine.parsers.resume_parser import parse_resume
+from NLP_Engine.utils import UnsupportedFileType
 from NLP_Engine.matcher import match_resume_to_job
 from NLP_Engine.skill_gap_analyzer import analyze_skill_gap
 from NLP_Engine.explanation_engine import generate_candidate_insights
@@ -99,6 +100,7 @@ def process_resumes(
             print(f"[NLP Engine] Candidate evaluator import failed: {e}. Falling back to legacy decision mode.")
             use_llm = False
 
+    parse_failures = []
     for idx, file_path in enumerate(resume_files):
         try:
             resume_data = parse_resume(
@@ -176,13 +178,30 @@ def process_resumes(
 
             results.append(cand_res)
 
+        except UnsupportedFileType as uft:
+            clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
+            parse_failures.append({
+                "filename": clean_filename,
+                "reason": str(uft),
+                "error_type": "unsupported_file_type"
+            })
+            print(f"[NLP Engine] Skipped unsupported file {file_path}: {uft}")
+            continue
+
         except Exception as e:
+            clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
+            parse_failures.append({
+                "filename": clean_filename,
+                "reason": str(e),
+                "error_type": "parse_failure"
+            })
             import traceback
             print(f"Error processing {file_path}")
             traceback.print_exc()
+            continue
 
     if not results:
-        empty_pool = summarize_pool([], config=scoring_cfg)
+        empty_pool = summarize_pool([], config=scoring_cfg, parse_failures=parse_failures)
         return ([], empty_pool.model_dump()) if return_pool else []
 
     # Sort candidates by final_score in descending order (maintaining legacy contract)
@@ -206,7 +225,7 @@ def process_resumes(
             candidate["percentile"] = candidate["percentile_legacy"]
 
     if enable_decision:
-        pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg)
+        pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg, parse_failures=parse_failures)
         if return_pool:
             return results, pool_summary.model_dump()
     else:

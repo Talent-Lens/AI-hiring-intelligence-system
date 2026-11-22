@@ -1,18 +1,89 @@
 import os
 import re
 import logging
+import zipfile
 import pdfplumber
 import docx
 
 logger = logging.getLogger("hirevision.utils")
 
-def extract_text_from_file(path: str, return_layout: bool = False):
+class UnsupportedFileType(ValueError):
+    """Raised when an uploaded file is not an allowed resume format or has mismatched magic bytes."""
+    pass
+
+class UnparseableTextError(ValueError):
+    """Raised when extracted text has too high a share of non-printable characters."""
+    pass
+
+def validate_file_magic_bytes(path: str) -> str:
+    """
+    Validates file extension and magic bytes.
+    Accepts only .pdf, .docx, and .txt.
+    Raises UnsupportedFileType if invalid or mismatched.
+    """
     ext = os.path.splitext(path)[1].lower()
-    if ext in [".txt", ".md", ".json"]:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            txt = clean_text(f.read())
-            return (txt, "single_column") if return_layout else txt
-    elif ext in [".docx", ".doc"]:
+    allowed = [".pdf", ".docx", ".txt"]
+    if ext not in allowed:
+        raise UnsupportedFileType(
+            f"Unsupported file type '{ext}' for file '{path}'. Allowed extensions: {', '.join(allowed)}"
+        )
+
+    try:
+        with open(path, "rb") as f:
+            header = f.read(2048)
+    except Exception as e:
+        raise UnsupportedFileType(f"Unable to read file '{path}': {e}")
+
+    if ext == ".pdf":
+        if b"%PDF-" not in header[:1024]:
+            raise UnsupportedFileType(f"File '{path}' has .pdf extension but lacks PDF magic bytes (%PDF-).")
+    elif ext == ".docx":
+        if not header.startswith(b"PK\x03\x04") and not zipfile.is_zipfile(path):
+            raise UnsupportedFileType(f"File '{path}' has .docx extension but lacks ZIP magic bytes (PK\\x03\\x04).")
+    elif ext == ".txt":
+        if b"%PDF-" in header[:1024]:
+            raise UnsupportedFileType(f"File '{path}' has .txt extension but contains PDF binary signature.")
+        if header.startswith(b"PK\x03\x04") or zipfile.is_zipfile(path):
+            raise UnsupportedFileType(f"File '{path}' has .txt extension but contains ZIP/DOCX binary signature.")
+        if b"\x00" in header:
+            raise UnsupportedFileType(f"File '{path}' has .txt extension but contains binary null bytes.")
+
+    return ext
+
+def validate_printable_text(text: str, max_non_printable_ratio: float = 0.05) -> None:
+    """Rejects extracted text with a high share of non-printable characters."""
+    if not text:
+        return
+    non_printable = sum(1 for c in text if not (c.isprintable() or c in "\n\r\t"))
+    ratio = non_printable / float(len(text))
+    if ratio > max_non_printable_ratio:
+        raise UnsupportedFileType(
+            f"Extracted text rejected: non-printable character ratio {ratio:.2%} exceeds threshold {max_non_printable_ratio:.2%}."
+        )
+
+def extract_text_from_file(path: str, return_layout: bool = False):
+    ext = validate_file_magic_bytes(path)
+    
+    # Check configured non-printable ratio
+    max_non_printable_ratio = 0.05
+    try:
+        from NLP_Engine.decision.scorer import load_scoring_config
+        cfg = load_scoring_config()
+        max_non_printable_ratio = float(cfg.get("uploads", {}).get("max_non_printable_ratio", 0.05))
+    except Exception:
+        pass
+
+    if ext == ".txt":
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                txt = clean_text(f.read())
+                validate_printable_text(txt, max_non_printable_ratio=max_non_printable_ratio)
+                return (txt, "single_column") if return_layout else txt
+        except UnsupportedFileType:
+            raise
+        except Exception as e:
+            raise UnsupportedFileType(f"Failed to read text file {path}: {e}")
+    elif ext == ".docx":
         try:
             doc = docx.Document(path)
             full_text = [p.text for p in doc.paragraphs if p.text]
@@ -29,17 +100,18 @@ def extract_text_from_file(path: str, return_layout: bool = False):
             except Exception:
                 pass
             txt = clean_text("\n".join(full_text))
+            validate_printable_text(txt, max_non_printable_ratio=max_non_printable_ratio)
             return (txt, "single_column") if return_layout else txt
+        except UnsupportedFileType:
+            raise
         except Exception as e:
-            print(f"docx parsing fallback for {path}: {e}")
-            try:
-                with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                    txt = clean_text(f.read())
-                    return (txt, "single_column") if return_layout else txt
-            except Exception:
-                return ("", "single_column") if return_layout else ""
+            raise UnsupportedFileType(f"Failed to parse docx file {path}: {e}")
+    elif ext == ".pdf":
+        txt, layout = extract_text_from_pdf(path, return_layout=True)
+        validate_printable_text(txt, max_non_printable_ratio=max_non_printable_ratio)
+        return (txt, layout) if return_layout else txt
     else:
-        return extract_text_from_pdf(path, return_layout=return_layout)
+        raise UnsupportedFileType(f"Unsupported file type '{ext}' for file '{path}'.")
 
 
 def extract_text_from_pdf(path: str, return_layout: bool = False):
@@ -131,12 +203,8 @@ def extract_text_from_pdf(path: str, return_layout: bool = False):
                 page_texts = [p.extract_text() for p in pdf.pages if p.extract_text()]
                 text = clean_text("\n".join(page_texts))
         except Exception as e:
-            logger.warning(f"pdfplumber extraction failed for {path}: {e}, trying raw file read")
-            try:
-                with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                    text = clean_text(f.read())
-            except Exception:
-                text = ""
+            logger.warning(f"pdfplumber extraction failed for {path}: {e}")
+            raise UnsupportedFileType(f"PDF extraction failed for {path}: {e}")
 
     if return_layout:
         return text, layout

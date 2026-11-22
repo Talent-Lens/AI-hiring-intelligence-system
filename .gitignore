@@ -68,6 +68,9 @@ dist/
 
 #uploads
 uploads/
+uploads/resumes/
+uploads/recordings/
+uploads/videos/
 samples/
 *.pdf
 !tests/fixtures/resumes/*.pdf

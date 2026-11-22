@@ -58,7 +58,7 @@ def compute_semantic_score(job_text, resume_text):
         [resume_embedding]
     )[0][0]
 
-    return float(similarity)
+    return float(max(0.0, min(1.0, similarity)))
 
 
 # ----------------------------
@@ -172,7 +172,7 @@ def match_resume_to_job(
 }
 
     # 2️⃣ Semantic Score
-    semantic_score = compute_semantic_score(job_text, resume_text)
+    semantic_score = float(max(0.0, min(1.0, compute_semantic_score(job_text, resume_text))))
 
     # 3️⃣ Hybrid Base Score
     base_score = min(1.0, max(0.0, (semantic_weight * semantic_score) + (rule_weight * rule_score)))

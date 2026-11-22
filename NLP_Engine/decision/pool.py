@@ -160,7 +160,8 @@ def generate_why_not(decision: Any, target_recommendation: Optional[str] = None)
 def summarize_pool(
     decisions: List[Any],
     candidate_texts: Optional[Any] = None,
-    config: Optional[dict] = None
+    config: Optional[dict] = None,
+    parse_failures: Optional[List[Dict[str, Any]]] = None
 ) -> PoolSummary:
     """
     Computes comprehensive summary statistics for a pool of candidate decisions.
@@ -218,7 +219,7 @@ def summarize_pool(
         Recommendation.NOT_ELIGIBLE.value: 0
     }
     needs_review_count = 0
-    parse_failure_count = 0
+    parse_failure_count = len(parse_failures) if parse_failures else 0
     why_not_map = {}
     gaps_map = {}
 
@@ -262,6 +263,7 @@ def summarize_pool(
         counts_by_tier=counts_by_tier,
         needs_review_count=needs_review_count,
         parse_failure_count=parse_failure_count,
+        parse_failures=parse_failures or [],
         duplicate_count=duplicate_count,
         duplicate_groups=duplicate_groups,
         near_misses=near_misses,

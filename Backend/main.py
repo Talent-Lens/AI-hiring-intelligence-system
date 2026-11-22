@@ -21,7 +21,11 @@ from main import process_resumes
 app = FastAPI()
 
 UPLOAD_FOLDER = "uploads"
+RESUME_UPLOAD_FOLDER = os.getenv("RESUME_UPLOAD_FOLDER", os.path.join("uploads", "resumes"))
+VIDEO_UPLOAD_FOLDER = os.getenv("VIDEO_UPLOAD_FOLDER", os.path.join("uploads", "recordings"))
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(RESUME_UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(VIDEO_UPLOAD_FOLDER, exist_ok=True)
 
 # For frontend connection
 app.add_middleware(
@@ -92,7 +96,7 @@ async def resume_endpoint(request: Request):
         raw_name = getattr(file_item, "filename", None) or f"resume_{idx+1}.pdf"
         base_name = os.path.basename(raw_name)
         safe_name = f"{idx+1}_{base_name}"
-        resume_path = os.path.join(UPLOAD_FOLDER, safe_name)
+        resume_path = os.path.join(RESUME_UPLOAD_FOLDER, safe_name)
 
         # Read file byte contents
         file_bytes = await file_item.read()
@@ -118,6 +122,19 @@ async def resume_endpoint(request: Request):
         results, pool_obj = res_data, {}
 
     if not results:
+        if pool_obj and pool_obj.get("parse_failure_count", 0) > 0:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "results": [],
+                    "ranked_candidates": [],
+                    "top_candidate": None,
+                    "total_candidates": 0,
+                    "pool": pool_obj,
+                    "parse_failures": pool_obj.get("parse_failures", []),
+                    "message": "All uploaded files failed parsing."
+                }
+            )
         return {"error": "Resume processing failed"}
 
     top_cand = results[0]
@@ -149,7 +166,7 @@ async def analyze_video_interview_endpoint(request: Request):
 
     audio_path = None
     if hasattr(audio_file, "file"):
-        audio_path = os.path.join(UPLOAD_FOLDER, "candidate_interview_audio.webm")
+        audio_path = os.path.join(VIDEO_UPLOAD_FOLDER, "candidate_interview_audio.webm")
         with open(audio_path, "wb") as buffer:
             shutil.copyfileobj(audio_file.file, buffer)
 

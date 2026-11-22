@@ -102,7 +102,8 @@ class PoolSummary(BaseModel):
     unique_count: int = 0
     counts_by_tier: Dict[str, int]
     needs_review_count: int
-    parse_failure_count: int
+    parse_failure_count: int = 0
+    parse_failures: List[Dict[str, Any]] = Field(default_factory=list)
     duplicate_count: int
     duplicate_groups: List[Dict[str, Any]] = Field(default_factory=list)
     near_misses: List[Dict[str, Any]] = Field(default_factory=list)
