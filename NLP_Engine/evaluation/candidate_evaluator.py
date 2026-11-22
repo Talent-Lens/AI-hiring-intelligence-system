@@ -83,6 +83,219 @@ def repair_unverified_quote(
         pass
     return None
 
+def strip_markdown_fences_and_prose(raw_content: str) -> str:
+    """Extracts raw JSON content from markdown code fences or surrounding prose."""
+    text = raw_content.strip()
+    match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text, re.IGNORECASE)
+    if match:
+        text = match.group(1).strip()
+    else:
+        first_brace = text.find("{")
+        last_brace = text.rfind("}")
+        if first_brace != -1 and last_brace != -1 and last_brace > first_brace:
+            text = text[first_brace:last_brace + 1].strip()
+    return text
+
+
+def evaluate_from_reply(
+    reply_json_or_dict: Any,
+    resume_text: str,
+    jd_profile: JDProfile,
+    merged_competencies: List[Dict[str, Any]],
+    pii_mapping: Optional[Dict[str, str]] = None,
+    filename: str = "candidate_text",
+    orchestrator: Optional[LLMOrchestrator] = None,
+    redacted_resume: Optional[str] = None,
+    usage: Optional[Dict[str, Any]] = None,
+    flags: Optional[Dict[str, Any]] = None,
+    verification_source_name: str = "candidate_evaluator"
+) -> CandidateEvaluation:
+    """
+    ONE production function to parse, verify, and downgrade model assessments.
+    Parses with ResumeAssessment (which strips untrusted verification fields),
+    verifies every quote with QuoteVerifier against resume_text, sets
+    quote_verified / quote_span / verification_source, and applies repair/downgrade logic.
+    """
+    import copy
+
+    # 1. Parse JSON if string or unwrap dict
+    if isinstance(reply_json_or_dict, str):
+        cleaned_json = strip_markdown_fences_and_prose(reply_json_or_dict)
+        try:
+            raw_data = json.loads(cleaned_json)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON provided to evaluate_from_reply: {e}") from e
+    elif isinstance(reply_json_or_dict, dict):
+        raw_data = copy.deepcopy(reply_json_or_dict)
+    elif isinstance(reply_json_or_dict, ResumeAssessment):
+        raw_data = reply_json_or_dict.model_dump()
+    else:
+        raise TypeError(f"Unsupported reply type: {type(reply_json_or_dict)}")
+
+    eval_dict = raw_data.get("evaluation", raw_data)
+
+    # 2. Schema validation via ResumeAssessment (model_validator strips untrusted verification fields)
+    assessment = ResumeAssessment.model_validate(eval_dict)
+
+    # 3. Setup QuoteVerifier & structures
+    quote_verifier = QuoteVerifier()
+    flags_dict = copy.deepcopy(flags) if isinstance(flags, dict) else {}
+    total_evidenced = 0
+    verified_count = 0
+    evaluated_competencies = []
+
+    # Semantic chunk cross-checks & legacy skills
+    chunk_matches = compute_chunk_semantic_matches(resume_text, merged_competencies)
+    legacy_extracted_skills = {s.lower() for s in extract_skills(resume_text)}
+    comp_meta_map = {c["name"].lower(): c for c in merged_competencies}
+    agreements_count = 0
+
+    DOWNGRADE_LADDER = {
+        "strong": "good",
+        "good": "partial",
+        "partial": "not_evidenced",
+        "transferable": "not_evidenced"
+    }
+
+    for eval_item in assessment.competency_evaluations:
+        c_name = eval_item.name
+        c_name_lower = c_name.lower().strip()
+        meta = comp_meta_map.get(c_name_lower, {})
+
+        orig_level = eval_item.match_level
+        orig_depth = eval_item.depth
+        raw_quote = (eval_item.evidence_quote or "").strip()
+        is_not_evidenced = (orig_level.lower() == "not_evidenced")
+
+        quote_verified = False
+        quote_span = (-1, -1)
+        verification_src = None
+
+        if is_not_evidenced or not raw_quote:
+            quote_verified = True
+            quote_span = (0, 0)
+            verification_src = verification_source_name
+            raw_quote = ""
+        else:
+            total_evidenced += 1
+            verified, score, span = quote_verifier.verify_quote(raw_quote, resume_text, pii_mapping)
+            if verified:
+                quote_verified = True
+                quote_span = span
+                verification_src = verification_source_name
+                verified_count += 1
+            else:
+                # Targeted repair if orchestrator provided
+                repaired_quote = None
+                if orchestrator and hasattr(orchestrator, "execute_structured") and redacted_resume:
+                    repaired_quote = repair_unverified_quote(
+                        orchestrator=orchestrator,
+                        redacted_resume=redacted_resume,
+                        competency_name=c_name,
+                        failed_quote=raw_quote
+                    )
+
+                if repaired_quote:
+                    rep_ver, rep_sc, rep_sp = quote_verifier.verify_quote(repaired_quote, resume_text, pii_mapping)
+                    if rep_ver:
+                        quote_verified = True
+                        quote_span = rep_sp
+                        verification_src = verification_source_name
+                        raw_quote = repaired_quote
+                        eval_item.evidence_quote = repaired_quote
+                        verified_count += 1
+                        flags_dict.setdefault("repaired_quotes", []).append(c_name)
+
+                if not quote_verified:
+                    curr_level = eval_item.match_level.lower()
+                    downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
+                    eval_item.match_level = downgraded_level
+                    eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
+                    flags_dict.setdefault("unverified_quote_downgrades", []).append(
+                        {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
+                    )
+                    quote_verified = False
+                    quote_span = (-1, -1)
+                    verification_src = None
+
+        # 4. Chunk Semantic Similarity
+        c_sim = chunk_matches.get(c_name, {}).get("similarity", 0.0)
+
+        # 5. Legacy Agreement Cross-Check
+        alt_names = [a.lower() for a in meta.get("acceptable_alternatives", [])]
+        legacy_has_skill = (c_name_lower in legacy_extracted_skills) or any(a in legacy_extracted_skills for a in alt_names)
+        llm_positive = eval_item.match_level.lower() in ("strong", "good")
+
+        if llm_positive and not legacy_has_skill and c_sim < 0.40:
+            agreement_flag = "llm_strong_but_legacy_absent"
+            flags_dict.setdefault("llm_strong_but_legacy_absent", []).append(c_name)
+        elif not llm_positive and legacy_has_skill:
+            agreement_flag = "legacy_present_but_llm_not_evidenced"
+            flags_dict.setdefault("legacy_present_but_llm_not_evidenced", []).append(c_name)
+        else:
+            agreement_flag = "agree"
+            agreements_count += 1
+
+        evaluated_competencies.append(
+            EvaluatedCompetency(
+                name=c_name,
+                source=meta.get("source", "stated"),
+                importance=meta.get("importance", "standard"),
+                match_level=eval_item.match_level,
+                depth=eval_item.depth,
+                evidence_quote=eval_item.evidence_quote if eval_item.match_level != "not_evidenced" else "",
+                quote_verified=quote_verified,
+                quote_span=quote_span,
+                verification_source=verification_src,
+                reasoning=eval_item.reasoning,
+                chunk_similarity=c_sim,
+                agreement=agreement_flag,
+                jd_context=meta.get("jd_context", ""),
+                overlaps_with=meta.get("overlaps_with", []),
+                model_claimed_level=orig_level,
+                model_claimed_depth=orig_depth
+            )
+        )
+
+    # 6. Date Cross-Check
+    try:
+        exp_data = calculate_total_experience(resume_text)
+        legacy_exp_years = exp_data.get("years", exp_data.get("total_experience", 0.0))
+        llm_roles = assessment.resume_profile.roles if assessment.resume_profile else []
+        flags_dict["legacy_total_experience"] = legacy_exp_years
+        flags_dict["llm_roles_count"] = len(llm_roles)
+        if (len(llm_roles) >= 2 and legacy_exp_years <= 0.5 and exp_data.get("source") == "unknown") or (len(llm_roles) >= 3 and legacy_exp_years < 1.0):
+            flags_dict["date_mismatch_flagged"] = True
+    except Exception:
+        pass
+
+    pass_rate = 1.0 if total_evidenced == 0 else round(verified_count / total_evidenced, 3)
+    total_comps = len(evaluated_competencies)
+    agreement_rate = round(agreements_count / max(total_comps, 1), 3)
+
+    words = resume_text.split()
+    word_count = len(words)
+    sections_found = [s for s in ["experience", "education", "projects", "skills", "summary"] if re.search(r'\b' + s + r'\b', resume_text.lower())]
+
+    confidence = ConfidenceInputs(
+        jd_sufficiency=jd_profile.jd_sufficiency_score,
+        verification_pass_rate=pass_rate,
+        legacy_agreement_rate=agreement_rate,
+        resume_word_count=word_count,
+        sections_found=sections_found
+    )
+
+    return CandidateEvaluation(
+        filename_or_id=filename,
+        engine_mode="llm_enhanced",
+        resume_profile=assessment.resume_profile,
+        competency_evaluations=evaluated_competencies,
+        confidence_inputs=confidence,
+        flags=flags_dict,
+        usage=usage or {}
+    )
+
+
 def evaluate_candidate(
     resume_path_or_text: str,
     merged_competencies: List[Dict[str, Any]],
@@ -211,146 +424,16 @@ def evaluate_candidate(
             usage={}
         )
 
-    # 4. Quote Verification & Targeted Repair
-    quote_verifier = QuoteVerifier()
-    total_evidenced = 0
-    verified_count = 0
-
-    evaluated_competencies = []
-    # Compute chunk semantic matches
-    chunk_matches = compute_chunk_semantic_matches(raw_text, merged_competencies)
-    # Legacy extracted skills
-    legacy_extracted_skills = {s.lower() for s in extract_skills(raw_text)}
-
-    comp_meta_map = {c["name"].lower(): c for c in merged_competencies}
-
-    agreements_count = 0
-
-    for eval_item in assessment.competency_evaluations:
-        c_name = eval_item.name
-        c_name_lower = c_name.lower().strip()
-        meta = comp_meta_map.get(c_name_lower, {})
-
-        is_not_evidenced = (eval_item.match_level.lower() == "not_evidenced")
-        raw_quote = eval_item.evidence_quote.strip()
-
-        quote_verified = False
-        quote_span = (-1, -1)
-
-        if is_not_evidenced or not raw_quote:
-            quote_verified = True
-            quote_span = (0, 0)
-        else:
-            total_evidenced += 1
-            verified, score, span = quote_verifier.verify_quote(raw_quote, raw_text, pii_mapping)
-            if verified:
-                quote_verified = True
-                quote_span = span
-                verified_count += 1
-            else:
-                # Targeted repair retry
-                repaired_quote = None
-                if orchestrator and hasattr(orchestrator, "execute_structured"):
-                    repaired_quote = repair_unverified_quote(
-                        orchestrator=orchestrator,
-                        redacted_resume=fenced_text,
-                        competency_name=c_name,
-                        failed_quote=raw_quote
-                    )
-
-                if repaired_quote:
-                    rep_ver, rep_sc, rep_sp = quote_verifier.verify_quote(repaired_quote, raw_text, pii_mapping)
-                    if rep_ver:
-                        quote_verified = True
-                        quote_span = rep_sp
-                        raw_quote = repaired_quote
-                        eval_item.evidence_quote = repaired_quote
-                        verified_count += 1
-                        flags.setdefault("repaired_quotes", []).append(c_name)
-
-                if not quote_verified:
-                    # Downgrade when repair also fails
-                    downgrade_ladder = {
-                        "strong": "good",
-                        "good": "marginal",
-                        "marginal": "not_evidenced"
-                    }
-                    curr_level = eval_item.match_level.lower()
-                    eval_item.match_level = downgrade_ladder.get(curr_level, "not_evidenced")
-                    eval_item.depth = max(0, eval_item.depth - 1)
-                    flags.setdefault("unverified_quote_downgrades", []).append(c_name)
-                    quote_verified = False
-                    quote_span = (-1, -1)
-
-        # 5. Chunk Semantic Similarity
-        c_sim = chunk_matches.get(c_name, {}).get("similarity", 0.0)
-
-        # 6. Legacy Agreement Cross-Check
-        # Check if skill or its acceptable alternatives were detected in legacy extractor
-        alt_names = [a.lower() for a in meta.get("acceptable_alternatives", [])]
-        legacy_has_skill = (c_name_lower in legacy_extracted_skills) or any(a in legacy_extracted_skills for a in alt_names)
-
-        llm_positive = eval_item.match_level.lower() in ("strong", "good")
-
-        if llm_positive and not legacy_has_skill and c_sim < 0.40:
-            agreement_flag = "llm_strong_but_legacy_absent"
-            flags.setdefault("llm_strong_but_legacy_absent", []).append(c_name)
-        elif not llm_positive and legacy_has_skill:
-            agreement_flag = "legacy_present_but_llm_not_evidenced"
-            flags.setdefault("legacy_present_but_llm_not_evidenced", []).append(c_name)
-        else:
-            agreement_flag = "agree"
-            agreements_count += 1
-
-        evaluated_competencies.append(
-            EvaluatedCompetency(
-                name=c_name,
-                source=meta.get("source", "stated"),
-                importance=meta.get("importance", "standard"),
-                match_level=eval_item.match_level,
-                depth=eval_item.depth,
-                evidence_quote=eval_item.evidence_quote if eval_item.match_level != "not_evidenced" else "",
-                quote_verified=quote_verified,
-                quote_span=quote_span,
-                verification_source="candidate_evaluator" if quote_verified else None,
-                reasoning=eval_item.reasoning,
-                chunk_similarity=c_sim,
-                agreement=agreement_flag,
-                jd_context=meta.get("jd_context", ""),
-                overlaps_with=meta.get("overlaps_with", [])
-            )
-        )
-
-    # 7. Date Cross-Check
-    try:
-        exp_data = calculate_total_experience(raw_text)
-        legacy_exp_years = exp_data.get("years", exp_data.get("total_experience", 0.0))
-        llm_roles = assessment.resume_profile.roles if assessment.resume_profile else []
-        flags["legacy_total_experience"] = legacy_exp_years
-        flags["llm_roles_count"] = len(llm_roles)
-        if (len(llm_roles) >= 2 and legacy_exp_years <= 0.5 and exp_data.get("source") == "unknown") or (len(llm_roles) >= 3 and legacy_exp_years < 1.0):
-            flags["date_mismatch_flagged"] = True
-    except Exception:
-        pass
-
-    pass_rate = 1.0 if total_evidenced == 0 else round(verified_count / total_evidenced, 3)
-    total_comps = len(evaluated_competencies)
-    agreement_rate = round(agreements_count / max(total_comps, 1), 3)
-
-    confidence = ConfidenceInputs(
-        jd_sufficiency=jd_profile.jd_sufficiency_score,
-        verification_pass_rate=pass_rate,
-        legacy_agreement_rate=agreement_rate,
-        resume_word_count=word_count,
-        sections_found=sections_found
-    )
-
-    return CandidateEvaluation(
-        filename_or_id=filename,
-        engine_mode="llm_enhanced",
-        resume_profile=assessment.resume_profile,
-        competency_evaluations=evaluated_competencies,
-        confidence_inputs=confidence,
-        flags=flags,
-        usage=usage
+    # Delegate quote verification, cross-checks, and candidate evaluation construction
+    return evaluate_from_reply(
+        reply_json_or_dict=assessment,
+        resume_text=raw_text,
+        jd_profile=jd_profile,
+        merged_competencies=merged_competencies,
+        pii_mapping=pii_mapping,
+        filename=filename,
+        orchestrator=orchestrator,
+        redacted_resume=fenced_text,
+        usage=usage,
+        flags=flags
     )

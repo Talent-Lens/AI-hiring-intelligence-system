@@ -20,7 +20,7 @@ from NLP_Engine.core.chunk_semantic import compute_chunk_semantic_matches
 from NLP_Engine.skill_extractor import extract_skills
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
-from NLP_Engine.llm.schemas import ResumeAssessment, ConfidenceInputs, CompetencyEvaluation
+from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply, strip_markdown_fences_and_prose
 
 def strip_untrusted_llm_fields(data: dict) -> dict:
     """Strips unknown or injected verification fields (quote_verified, verification_source, quote_span) from LLM input."""
@@ -75,14 +75,7 @@ def ingest_llm_output(resume_path: str, jd_path: str, json_path: str) -> dict:
     except json.JSONDecodeError as e:
         raise ValueError(f"Invalid JSON in '{json_path}': {e}") from e
 
-    # 2. Validate against ResumeAssessment after stripping untrusted verification fields
-    cleaned_dict = strip_untrusted_llm_fields(parsed_dict)
-    try:
-        assessment = ResumeAssessment.model_validate(cleaned_dict)
-    except ValidationError as e:
-        raise ValueError(f"Schema Validation Failure against ResumeAssessment:\n{e}") from e
-
-    # 3. Load unredacted resume and reconstruct PII mapping
+    # 2. Load unredacted resume and reconstruct PII mapping
     raw_resume = extract_text_from_file(str(r_path))
     embedded_urls = extract_hyperlinks_from_file(str(r_path))
     _, pii_mapping = PIIRedactor.redact(
@@ -91,7 +84,7 @@ def ingest_llm_output(resume_path: str, jd_path: str, json_path: str) -> dict:
         embedded_urls=embedded_urls
     )
 
-    # 4. Load JD and merge competencies
+    # 3. Load JD and merge competencies
     jd_text = j_path.read_text(encoding="utf-8")
     profile = build_deterministic_profile(jd_text)
     rubric = RubricBuilder.select_rubric(profile.role_family, profile.seniority, profile.title)
@@ -99,95 +92,37 @@ def ingest_llm_output(resume_path: str, jd_path: str, json_path: str) -> dict:
         profile.stated_competencies, rubric, profile.jd_sufficiency_score
     )
 
-    # 5. Quote Verification & Offline Repair/Downgrade
-    quote_verifier = QuoteVerifier()
-    flags = {}
-    total_evidenced = 0
-    verified_count = 0
-
-    downgrade_ladder = {
-        "strong": "good",
-        "good": "partial",
-        "partial": "not_evidenced",
-        "transferable": "not_evidenced"
-    }
-
-    # Semantic chunk check & legacy skills
-    chunk_matches = compute_chunk_semantic_matches(raw_resume, merged_competencies)
-    legacy_extracted_skills = {s.lower() for s in extract_skills(raw_resume)}
-    comp_meta_map = {c["name"].lower(): c for c in merged_competencies}
+    # 4. Evaluate via the single production evaluate_from_reply
+    cand_eval = evaluate_from_reply(
+        reply_json_or_dict=parsed_dict,
+        resume_text=raw_resume,
+        jd_profile=profile,
+        merged_competencies=merged_competencies,
+        pii_mapping=pii_mapping,
+        filename=r_path.name,
+        verification_source_name="ingest_verifier"
+    )
 
     rows = []
-    agreements_count = 0
-
-    for item in assessment.competency_evaluations:
-        c_name = item.name
-        c_name_lower = c_name.lower().strip()
-        meta = comp_meta_map.get(c_name_lower, {})
-
-        is_not_evidenced = (item.match_level.lower() == "not_evidenced")
-        raw_quote = item.evidence_quote.strip()
-
-        quote_verified = False
-        if is_not_evidenced or not raw_quote:
-            quote_verified = True
-        else:
-            total_evidenced += 1
-            verified, score, span = quote_verifier.verify_quote(raw_quote, raw_resume, pii_mapping)
-            if verified:
-                quote_verified = True
-                verified_count += 1
-            else:
-                # Offline downgrade logic
-                prev_level = item.match_level.lower()
-                new_level = downgrade_ladder.get(prev_level, "not_evidenced")
-                item.match_level = new_level
-                item.depth = max(0, item.depth - 1)
-                flags.setdefault("unverified_quote_downgrades", []).append(
-                    {"competency": c_name, "original_quote": raw_quote, "downgraded_to": new_level}
-                )
-
-        # Chunk similarity
-        c_sim = chunk_matches.get(c_name, {}).get("similarity", 0.0)
-
-        # Legacy agreement check
-        alt_names = [a.lower() for a in meta.get("acceptable_alternatives", [])]
-        legacy_has_skill = (c_name_lower in legacy_extracted_skills) or any(a in legacy_extracted_skills for a in alt_names)
-        llm_positive = item.match_level.lower() in ("strong", "good")
-
-        if llm_positive and not legacy_has_skill and c_sim < 0.40:
-            agreement_status = "DISAGREE (LLM Strong/Good, Legacy Absent)"
-            flags.setdefault("llm_strong_but_legacy_absent", []).append(c_name)
-        elif not llm_positive and legacy_has_skill:
-            agreement_status = "DISAGREE (Legacy Present, LLM Unrated)"
-            flags.setdefault("legacy_present_but_llm_not_evidenced", []).append(c_name)
-        else:
-            agreement_status = "AGREE"
-            agreements_count += 1
-
+    for item in cand_eval.competency_evaluations:
         rows.append({
-            "competency": c_name,
-            "source": meta.get("source", "stated"),
-            "importance": meta.get("importance", "standard"),
+            "competency": item.name,
+            "source": item.source,
+            "importance": item.importance,
             "rating": item.match_level,
             "depth": item.depth,
-            "quote": raw_quote,
-            "verified": quote_verified,
-            "legacy_agreement": agreement_status
+            "quote": item.evidence_quote,
+            "verified": item.quote_verified,
+            "legacy_agreement": item.agreement
         })
 
-    pass_rate = (verified_count / total_evidenced) if total_evidenced > 0 else 1.0
-    agreement_rate = (agreements_count / len(rows)) if rows else 1.0
-
-    sections_found = [s for s in ["experience", "education", "projects", "skills", "summary"] if re.search(r'\b' + s + r'\b', raw_resume.lower())]
-
-    confidence_inputs = ConfidenceInputs(
-        jd_sufficiency=profile.jd_sufficiency_score,
-        verification_pass_rate=round(pass_rate, 3),
-        legacy_agreement_rate=round(agreement_rate, 3),
-        resume_word_count=len(raw_resume.split()),
-        sections_found=sections_found
-    )
+    flags = cand_eval.flags
+    confidence_inputs = cand_eval.confidence_inputs
+    pass_rate = confidence_inputs.verification_pass_rate if confidence_inputs else 1.0
+    agreement_rate = confidence_inputs.legacy_agreement_rate if confidence_inputs else 1.0
+    total_evidenced = sum(1 for r in rows if r["rating"] != "not_evidenced")
+    verified_count = sum(1 for r in rows if r["verified"] and r["rating"] != "not_evidenced")
+    agreements_count = sum(1 for r in rows if r["legacy_agreement"] == "agree")
 
     # 6. Format and Print Results Table
     print("=" * 140)

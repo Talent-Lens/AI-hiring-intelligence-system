@@ -19,6 +19,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply
 from NLP_Engine.llm.schemas import CandidateEvaluation
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
@@ -130,37 +131,25 @@ def main():
             print("Error: One or more input files do not exist.")
             sys.exit(1)
 
-        ingest_data = json.loads(ingest_path.read_text(encoding="utf-8"))
+        ingest_raw = ingest_path.read_text(encoding="utf-8")
         jd_text = jd_path.read_text(encoding="utf-8")
         resume_text = extract_text_from_file(str(resume_path))
 
-        # Reconstruct CandidateEvaluation from ingest data
-        cand_eval = CandidateEvaluation.model_validate(ingest_data.get("evaluation", ingest_data))
         eval_id = ingest_path.name
         jd_name = jd_path.name
 
-        # Verify all quotes against the actual resume file text
-        from NLP_Engine.verification.quote_verifier import QuoteVerifier
-        verifier = QuoteVerifier()
-        for comp in cand_eval.competency_evaluations:
-            if comp.evidence_quote and comp.match_level != "not_evidenced":
-                verified, score, span = verifier.verify_quote(comp.evidence_quote, resume_text)
-                comp.quote_verified = bool(verified)
-                comp.quote_span = span if verified else None
-                comp.verification_source = "ingest_verifier" if verified else None
-                if not verified:
-                    downgrade_ladder = {
-                        "strong": "good",
-                        "good": "partial",
-                        "partial": "not_evidenced",
-                        "transferable": "not_evidenced"
-                    }
-                    comp.match_level = downgrade_ladder.get(comp.match_level, "not_evidenced")
-                    comp.depth = max(0, comp.depth - 1)
-            else:
-                comp.quote_verified = False
-                comp.quote_span = None
-                comp.verification_source = None
+        jd_profile = build_deterministic_profile(jd_text)
+        rubric = RubricBuilder.select_rubric(jd_profile.role_family, jd_profile.seniority, jd_profile.title)
+        merged = RubricBuilder.merge_competencies(jd_profile.stated_competencies, rubric, jd_profile.jd_sufficiency_score)
+
+        cand_eval = evaluate_from_reply(
+            reply_json_or_dict=ingest_raw,
+            resume_text=resume_text,
+            jd_profile=jd_profile,
+            merged_competencies=merged,
+            filename=resume_path.name,
+            verification_source_name="ingest_verifier"
+        )
     else:
         if not args.eval_json or not args.jd_path:
             parser.print_help()
