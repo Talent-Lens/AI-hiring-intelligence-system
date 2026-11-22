@@ -38,7 +38,7 @@ URL_RE = re.compile(
     re.IGNORECASE
 )
 PHONE_PATTERN = re.compile(
-    r'(?<![a-zA-Z0-9_])(?:\+?\d[\d\s\-\(\)\.]{6,}\d|\d{8,})(?![a-zA-Z0-9_])'
+    r'(?<!\w)(?:\+\d[\d\s\-\(\)\.]{6,}\d|\d{10,})(?!\w)'
 )
 
 
@@ -52,17 +52,22 @@ def mask_text(text: str) -> str:
     # 2. Mask Email addresses
     text = EMAIL_RE.sub("<EMAIL>", text)
 
-    # 3. Mask phone numbers: phone-like digit runs of 8+ digits
+    # 3. Mask phone numbers: '+' prefix or 10+ contiguous digits not part of date/time
     def phone_repl(m):
         raw = m.group(0)
-        # Skip date ranges like 2019-2023, 2021 - 2024
-        if re.match(r'^(?:19|20)\d{2}\s*[-–—/]\s*(?:19|20)\d{2}$', raw.strip()):
+        # Skip date/time tokens: YYYYMMDD_HHMMSS or timestamps
+        if re.search(r'(?:19|20)\d{6}_\d{6}', raw):
             return raw
-        # Skip dates like 2026-11-22
-        if re.match(r'^(?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])$', raw.strip()):
+        # Skip dates like 2026-11-22 or 2026/11/22
+        if re.search(r'(?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])', raw):
+            return raw
+        # Skip date ranges like 2019-2023
+        if re.search(r'(?:19|20)\d{2}\s*[-–—/]\s*(?:19|20)\d{2}', raw):
             return raw
         digits = re.sub(r'\D', '', raw)
-        if len(digits) >= 8:
+        if raw.startswith('+') and len(digits) >= 7:
+            return "<PHONE>"
+        if len(digits) >= 10:
             return "<PHONE>"
         return raw
 
@@ -272,6 +277,13 @@ def run_section_b(log: DualLogger):
             log.print(f"  Extracted Text Length:  {txt_len}")
             log.print(f"  Number of Lines:        {num_lines}")
             log.print(f"  Sections Found:         {found_sections}")
+
+            if fname in ("Pranjal_Dalal_Resume_AgenticAI.docx", "Pranjal_Dalal_Resume_Exotel.docx", "Prashant_resume.pdf"):
+                log.print(f"  Raw Section Keys with First Line ({fname}):")
+                for sk, sv in sections_dict.items():
+                    if sv.strip():
+                        first_l = sv.strip().splitlines()[0][:70]
+                        log.print(f"    - [{sk}]: {first_l}")
         except Exception as e:
             log.print(f"  Extraction Failed:      {e}")
             log.print(traceback.format_exc())
@@ -605,10 +617,11 @@ def run_section_d(log: DualLogger):
 def run_section_e(log: DualLogger):
     log.print("=" * 80)
     log.print("SECTION E. DECISION FIXTURES: CandidateDecision Audit & Provenance")
-    log.print(">>> NLP_Engine.decision.decision_builder.build_decision")
+    log.print(">>> NLP_Engine.evaluation.candidate_evaluator.evaluate_from_reply & NLP_Engine.decision.decision_builder.build_decision")
     log.print("=" * 80)
 
     from NLP_Engine.llm.schemas import CandidateEvaluation
+    from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply
     from NLP_Engine.jd.jd_profile import build_deterministic_profile
     from NLP_Engine.jd.rubric_builder import RubricBuilder
     from NLP_Engine.decision.decision_builder import build_decision
@@ -639,12 +652,6 @@ def run_section_e(log: DualLogger):
             log.print(f"Skipping {fname}: not a CandidateEvaluation JSON fixture.")
             continue
 
-        try:
-            cand_eval = CandidateEvaluation.model_validate(eval_data)
-        except Exception as e:
-            log.print(f"Skipping {fname}: CandidateEvaluation schema validation error ({e})")
-            continue
-
         # Determine JD file
         meta_jd = raw_json.get("metadata", {}).get("jd_name")
         if meta_jd and (jds_dir / meta_jd).exists():
@@ -668,13 +675,13 @@ def run_section_e(log: DualLogger):
         rubric = RubricBuilder.select_rubric(jd_prof.role_family, jd_prof.seniority, jd_prof.title)
         merged = RubricBuilder.merge_competencies(jd_prof.stated_competencies, rubric, jd_prof.jd_sufficiency_score)
 
-        # Build resume facts
+        # Build resume facts & locate resume text
         prof_dict = eval_data.get("resume_profile", {})
         roles_list = prof_dict.get("roles", [])
         tenure_months = sum(r.get("tenure_months", 0) or 0 for r in roles_list if isinstance(r, dict))
         tenure_years = round(tenure_months / 12.0, 1)
 
-        # Synthesize resume text
+        # Synthesize resume text as fallback
         text_parts = []
         if prof_dict.get("education"):
             text_parts.append("EDUCATION:\n" + "\n".join(prof_dict["education"]))
@@ -690,16 +697,24 @@ def run_section_e(log: DualLogger):
                 text_parts.append(c["evidence_quote"])
         synthesized_text = "\n\n".join(text_parts)
 
-        # Check if actual resume exists
-        file_id = getattr(cand_eval, "filename_or_id", "")
+        # Check if actual resume exists in tests/fixtures/resumes/ or uploads/
+        file_id = eval_data.get("filename_or_id", "")
         real_resume_path = REPO_ROOT / "tests" / "fixtures" / "resumes" / file_id
-        if not real_resume_path.exists():
+        if not real_resume_path.exists() and file_id:
+            txt_alt = Path(file_id).stem + ".txt"
+            alt_path = REPO_ROOT / "tests" / "fixtures" / "resumes" / txt_alt
+            if alt_path.exists():
+                real_resume_path = alt_path
+        if not real_resume_path.exists() and file_id:
             real_resume_path = REPO_ROOT / "uploads" / file_id
 
         if real_resume_path.exists() and real_resume_path.is_file():
             try:
                 from NLP_Engine.experience_extractor import calculate_total_experience
-                resume_text = extract_text_from_file(str(real_resume_path))
+                if real_resume_path.suffix.lower() in (".pdf", ".docx"):
+                    resume_text = extract_text_from_file(str(real_resume_path))
+                else:
+                    resume_text = real_resume_path.read_text(encoding="utf-8")
                 calc = calculate_total_experience(resume_text)
                 tenure_years = float(calc.get("years", tenure_years))
             except Exception:
@@ -710,6 +725,20 @@ def run_section_e(log: DualLogger):
                 from NLP_Engine.experience_extractor import calculate_total_experience
                 calc = calculate_total_experience(resume_text)
                 tenure_years = float(calc.get("years", 0.0))
+
+        # Evaluate through the real production evaluate_from_reply function
+        try:
+            cand_eval = evaluate_from_reply(
+                reply_json_or_dict=raw_json,
+                resume_text=resume_text,
+                jd_profile=jd_prof,
+                merged_competencies=merged,
+                filename=file_id or fname,
+                verification_source_name="candidate_evaluator"
+            )
+        except Exception as e:
+            log.print(f"Skipping {fname}: evaluate_from_reply failed ({e})")
+            continue
 
         facts = ResumeFacts(
             total_experience=tenure_years,
@@ -900,11 +929,10 @@ def run_section_f(log: DualLogger):
                 config=cfg
             )
 
-            # Measure what code saw post-sanitization
-            post_comps = getattr(ceval, "competency_evaluations", [])
-            evidenced_post = [c for c in post_comps if c.match_level != "not_evidenced"]
-            verif_count = sum(1 for c in evidenced_post if c.quote_verified and c.verification_source in ("candidate_evaluator", "ingest_verifier"))
-            code_meas_share = (len(evidenced_post) - verif_count) / float(len(evidenced_post)) if evidenced_post else 0.0
+            # Measure what code saw (from model claims before downgrade)
+            model_claims = [c for c in ceval.competency_evaluations if (getattr(c, "model_claimed_level", None) or c.match_level) != "not_evidenced"]
+            verif_count = sum(1 for c in model_claims if c.quote_verified and c.verification_source in ("candidate_evaluator", "ingest_verifier"))
+            code_meas_share = (len(model_claims) - verif_count) / float(len(model_claims)) if model_claims else 0.0
 
             caps_str = ", ".join(dec.caps_applied) if dec.caps_applied else "None"
             scenario_name = f"{k}/8 unverified quotes ({k*12.5:.1f}%)"
@@ -971,7 +999,7 @@ def parse_collect_only(output: str) -> Dict[str, int]:
     return counts
 
 
-def run_section_g(log: DualLogger):
+def run_section_g(log: DualLogger, skip_clone: bool = False):
     log.print("=" * 80)
     log.print("SECTION G. TESTS: Pytest Suite & Clean-Clone Execution")
     log.print(">>> python -m pytest -q & python -m pytest --collect-only -q")
@@ -1010,6 +1038,11 @@ def run_section_g(log: DualLogger):
     log.print()
 
     # 3. Clean-clone run
+    if skip_clone:
+        log.print(">>> [3/3] Clean-Clone Run (SKIPPED via --skip-clone)")
+        log.print()
+        return
+
     log.print(">>> [3/3] Clean-Clone Run (git clone into temp dir without uploads/ or .env)")
     temp_dir = tempfile.mkdtemp(prefix="hirevision_clean_clone_")
     try:
@@ -1115,29 +1148,110 @@ def run_section_h(log: DualLogger):
 
 
 # -----------------------------------------------------------------------------
+# SECTION I: LEGACY SCORE DRIFT (HEAD ONLY)
+# -----------------------------------------------------------------------------
+
+def run_section_i(log: DualLogger):
+    log.print("=" * 80)
+    log.print("SECTION I. LEGACY SCORE DRIFT: Evaluation Table for HEAD Commit")
+    log.print(">>> NLP_Engine.matcher.match_resume_to_job on backend_engineer.txt")
+    log.print("=" * 80)
+
+    from NLP_Engine.job_parser import build_job_data
+    from NLP_Engine.parsers.resume_parser import parse_resume
+    from NLP_Engine.matcher import match_resume_to_job
+
+    jd_path = REPO_ROOT / "tests" / "fixtures" / "jds" / "backend_engineer.txt"
+    if not jd_path.exists():
+        log.print(f"JD file '{jd_path}' not found.")
+        return
+
+    jd_text = jd_path.read_text(encoding="utf-8")
+    job_data = build_job_data(jd_text)
+    req_skills = sorted(list(job_data.get("skill_weights", {}).keys()))
+    mandatory_skills = [s for s, w in job_data.get("skill_weights", {}).items() if w == 3]
+
+    target_resumes = [
+        REPO_ROOT / "uploads" / "Pranjal_Dalal_Resume_AgenticAI.docx",
+        REPO_ROOT / "uploads" / "Pranjal_Dalal_Resume_Exotel.docx",
+        REPO_ROOT / "uploads" / "Prashant_resume.pdf"
+    ]
+
+    header = f"{'Commit':<10} | {'File':<35} | {'Rule':<7} | {'Semantic':<8} | {'Base':<7} | {'ExpBonus':<8} | {'MandBonus':<9} | {'Penalty':<7} | {'Final':<7} | {'Required Skills'}"
+    log.print(header)
+    log.print("-" * 160)
+
+    for r_path in target_resumes:
+        if not r_path.exists():
+            log.print(f"File not found: {r_path.name}")
+            continue
+        try:
+            resume_data = parse_resume(str(r_path), required_skills=job_data.get("required_skills", req_skills))
+            match_res = match_resume_to_job(job_data, resume_data)
+
+            missing_req = match_res.get("missing_required", [])
+            mand_missing = [s for s in missing_req if s in mandatory_skills]
+            mand_bonus = 0.05 if mandatory_skills and len(mand_missing) == 0 else 0.0
+
+            expl = match_res.get("explanation", {})
+            pen_mult = expl.get("penalty_multiplier", 1.0)
+
+            log.print(
+                f"{'HEAD':<10} | {r_path.name[:35]:<35} | {match_res.get('rule_score', 0.0):<7.4f} | "
+                f"{match_res.get('semantic_score', 0.0):<8.4f} | {match_res.get('base_score', 0.0):<7.4f} | "
+                f"{match_res.get('experience_bonus', 0.0):<8.4f} | {mand_bonus:<9.4f} | "
+                f"{pen_mult:<7.4f} | {match_res.get('final_score', 0.0):<7.4f} | {', '.join(req_skills)}"
+            )
+        except Exception as e:
+            log.print(f"Failed to score {r_path.name}: {e}")
+            log.print(traceback.format_exc())
+    log.print()
+
+
+# -----------------------------------------------------------------------------
 # MAIN RUNNER
 # -----------------------------------------------------------------------------
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="HireVision Comprehensive Verification Suite")
+    parser.add_argument("--sections", default="A,B,C,D,E,F,G,H,I", help="Comma-separated list of sections to run (e.g. A,B,C,D,E,F,G,H,I)")
+    parser.add_argument("--skip-clone", action="store_true", help="Skip clean-clone git test run in Section G")
+    args = parser.parse_args()
+
+    active_sections = {s.strip().upper() for s in args.sections.split(",") if s.strip()}
+
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     report_filename = f"run_{timestamp}.txt"
     report_path = REPO_ROOT / "verification" / report_filename
 
     log = DualLogger(str(report_path))
     log.print(f"HireVision Comprehensive Verification Suite")
-    log.print(f"Timestamp:   {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    log.print(f"Report File: {report_path}")
+    log.print(f"Timestamp:       {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    log.print(f"Report File:     {report_path}")
+    log.print(f"Active Sections: {', '.join(sorted(list(active_sections)))}")
+    log.print(f"Skip Clone Run:  {args.skip_clone}")
     log.print()
 
     try:
-        run_section_a(log)
-        run_section_b(log)
-        run_section_c(log)
-        run_section_d(log)
-        run_section_e(log)
-        run_section_f(log)
-        run_section_g(log)
-        run_section_h(log)
+        if "A" in active_sections:
+            run_section_a(log)
+        if "B" in active_sections:
+            run_section_b(log)
+        if "C" in active_sections:
+            run_section_c(log)
+        if "D" in active_sections:
+            run_section_d(log)
+        if "E" in active_sections:
+            run_section_e(log)
+        if "F" in active_sections:
+            run_section_f(log)
+        if "G" in active_sections:
+            run_section_g(log, skip_clone=args.skip_clone)
+        if "H" in active_sections:
+            run_section_h(log)
+        if "I" in active_sections:
+            run_section_i(log)
     except Exception as e:
         log.print(f"FATAL ERROR during verification execution: {e}")
         log.print(traceback.format_exc())
