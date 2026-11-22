@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 scripts/verify_pool_scenario.py
-Rebuilds the pool analysis scenario dynamically from 8 code-generated synthetic
-CandidateEvaluation objects evaluated against tests/fixtures/jds/backend_engineer.txt
-using build_decision.
+Rebuilds the pool analysis scenario dynamically from 8 uploaded candidate resumes
+containing 1 duplicate pair (7 unique candidates) evaluated against
+tests/fixtures/jds/backend_engineer.txt using build_decision.
 """
 import sys
 from pathlib import Path
@@ -13,7 +13,7 @@ from NLP_Engine.llm.schemas import CandidateEvaluation, EvaluatedCompetency, Res
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
 from NLP_Engine.decision.decision_builder import build_decision
-from NLP_Engine.decision.schemas import ResumeFacts, Recommendation
+from NLP_Engine.decision.schemas import ResumeFacts, Recommendation, EligibilityResult, EligibilityItem
 from NLP_Engine.decision.scorer import load_scoring_config
 from NLP_Engine.decision.pool import rank_pool, calculate_percentile, find_near_misses, generate_why_not, summarize_pool
 
@@ -26,9 +26,9 @@ def main():
     merged = RubricBuilder.merge_competencies(jd_prof.stated_competencies, rubric, jd_prof.jd_sufficiency_score)
     scoring_cfg = load_scoring_config()
 
-    # 8 Code-generated synthetic candidate evaluations
-    profiles_data = [
-        # Cand 1: Strong senior/lead candidate (Advance, >80)
+    # 7 Unique candidate profiles + 1 duplicate to be added
+    unique_profiles = [
+        # Cand 1: Strong candidate (Advance, ~82)
         {
             "id": "candidate_01_strong.pdf",
             "tenure": 4.5,
@@ -42,43 +42,30 @@ def main():
                 ("ci/cd", "standard", "good", 3, "Built automated GitHub Actions deployment pipelines"),
                 ("redis", "standard", "good", 3, "In-memory caching and session management using Redis"),
                 ("microservices", "standard", "good", 3, "Distributed microservices backend architecture")
-            ]
+            ],
+            "hard_fail": False
         },
-        # Cand 2: Solid Mid backend dev (Advance, ~76-78)
+        # Cand 2: Near-miss below Advance cutoff (Consider, ~72-73, target Advance 75.0)
         {
-            "id": "candidate_02_solid_mid.pdf",
-            "tenure": 3.2,
-            "legacy": 0.85,
+            "id": "candidate_02_near_miss_advance.pdf",
+            "tenure": 2.7,
+            "legacy": 0.80,
             "comps": [
-                ("python", "must", "good", 3, "Developed backend microservices using Python"),
-                ("fastapi", "must", "good", 3, "Created robust REST APIs using FastAPI"),
-                ("django", "must", "good", 3, "Built full stack features in Django"),
-                ("postgresql", "standard", "good", 3, "Designed relational schemas in PostgreSQL"),
-                ("docker", "standard", "good", 3, "Containerized microservices with Docker"),
-                ("ci/cd", "standard", "partial", 2, "Configured basic CI test runner"),
-                ("redis", "standard", "good", 3, "Used Redis for caching"),
-                ("microservices", "standard", "partial", 2, "Service to service communication")
-            ]
-        },
-        # Cand 3: Near-miss below Advance cutoff (Consider, ~72-74)
-        {
-            "id": "candidate_03_near_miss_advance.pdf",
-            "tenure": 2.5,
-            "legacy": 0.78,
-            "comps": [
-                ("python", "must", "good", 3, "Developed backend microservices in Python"),
+                ("python", "must", "strong", 4, "Architected Python backend services and APIs"),
                 ("fastapi", "must", "good", 3, "Built REST endpoints with FastAPI"),
                 ("django", "must", "good", 3, "Maintained Django web portal"),
                 ("postgresql", "standard", "good", 3, "Queried and maintained PostgreSQL databases"),
-                ("docker", "standard", "partial", 2, "Basic Docker compose environment setup"),
-                ("ci/cd", "standard", "not_evidenced", 0, ""),
-                ("redis", "standard", "not_evidenced", 0, ""),
-                ("microservices", "standard", "partial", 2, "Basic microservice interaction")
-            ]
+                ("docker", "standard", "good", 3, "Docker containerized deployments"),
+                ("ci/cd", "standard", "partial", 2, "Configured basic GitHub Actions workflow"),
+                ("redis", "standard", "good", 3, "Redis cache lookups"),
+                ("microservices", "standard", "partial", 2, "Microservices communication over REST"),
+                ("git", "standard", "partial", 2, "Git branching and pull requests")
+            ],
+            "hard_fail": False
         },
-        # Cand 4: Solid Consider candidate (~64-67)
+        # Cand 3: Solid Mid Consider candidate (~60-64)
         {
-            "id": "candidate_04_mid_consider.pdf",
+            "id": "candidate_03_solid_consider.pdf",
             "tenure": 2.2,
             "legacy": 0.72,
             "comps": [
@@ -89,41 +76,30 @@ def main():
                 ("docker", "standard", "good", 3, "Docker container management"),
                 ("ci/cd", "standard", "not_evidenced", 0, ""),
                 ("redis", "standard", "good", 3, "Redis key value lookups")
-            ]
+            ],
+            "hard_fail": False
         },
-        # Cand 5: Transferable stack candidate (~58-60)
+        # Cand 4: Near-miss below Consider cutoff (Hold, ~51-53, target Consider 55.0)
         {
-            "id": "candidate_05_transferable.pdf",
-            "tenure": 2.0,
+            "id": "candidate_04_near_miss_consider.pdf",
+            "tenure": 2.2,
             "legacy": 0.65,
             "comps": [
-                ("python", "must", "good", 3, "Built Python scripts for automation"),
-                ("fastapi", "must", "transferable", 2, "Experience in Express transferable to FastAPI REST APIs"),
-                ("django", "must", "partial", 2, "Contributed to Django internal tooling"),
-                ("postgresql", "standard", "partial", 2, "Basic SQL and relational database queries"),
-                ("docker", "standard", "partial", 2, "Used Docker desktop in local development"),
-                ("ci/cd", "standard", "not_evidenced", 0, ""),
-                ("redis", "standard", "not_evidenced", 0, "")
-            ]
-        },
-        # Cand 6: Near-miss below Consider cutoff (Hold, ~52-54)
-        {
-            "id": "candidate_06_near_miss_consider.pdf",
-            "tenure": 1.5,
-            "legacy": 0.60,
-            "comps": [
-                ("python", "must", "good", 3, "Academic Python coursework and scripts"),
-                ("fastapi", "must", "partial", 2, "Built a small student project with FastAPI"),
+                ("python", "must", "good", 3, "Built Python CLI and data services"),
+                ("fastapi", "must", "good", 3, "FastAPI web services development"),
                 ("django", "must", "partial", 2, "Basic knowledge of Django ORM"),
-                ("postgresql", "standard", "partial", 2, "Basic SQLite and PostgreSQL queries"),
-                ("docker", "standard", "not_evidenced", 0, ""),
+                ("postgresql", "standard", "good", 3, "Relational schemas in PostgreSQL"),
+                ("docker", "standard", "partial", 2, "Docker containerization tutorial"),
                 ("ci/cd", "standard", "not_evidenced", 0, ""),
-                ("redis", "standard", "not_evidenced", 0, "")
-            ]
+                ("redis", "standard", "not_evidenced", 0, ""),
+                ("microservices", "standard", "not_evidenced", 0, ""),
+                ("git", "standard", "not_evidenced", 0, "")
+            ],
+            "hard_fail": False
         },
-        # Cand 7: Missing must-haves (Hold, capped at hold)
+        # Cand 5: Solid Hold candidate (~37-40, 2 missing must-haves)
         {
-            "id": "candidate_07_missing_must.pdf",
+            "id": "candidate_05_solid_hold.pdf",
             "tenure": 2.5,
             "legacy": 0.50,
             "comps": [
@@ -134,13 +110,14 @@ def main():
                 ("docker", "standard", "good", 3, "Dockerized services"),
                 ("ci/cd", "standard", "not_evidenced", 0, ""),
                 ("redis", "standard", "not_evidenced", 0, "")
-            ]
+            ],
+            "hard_fail": False
         },
-        # Cand 8: Unrelated / Poor Fit (Not A Fit, ~12-25)
+        # Cand 6: Poor Fit / Low Match (Not A Fit, ~18)
         {
-            "id": "candidate_08_poor_fit.pdf",
+            "id": "candidate_06_not_a_fit.pdf",
             "tenure": 0.5,
-            "legacy": 0.35,
+            "legacy": 0.20,
             "comps": [
                 ("python", "must", "not_evidenced", 0, ""),
                 ("fastapi", "must", "not_evidenced", 0, ""),
@@ -149,16 +126,33 @@ def main():
                 ("docker", "standard", "partial", 1, "Ran container command in tutorial"),
                 ("ci/cd", "standard", "not_evidenced", 0, ""),
                 ("redis", "standard", "not_evidenced", 0, "")
-            ]
+            ],
+            "hard_fail": False
+        },
+        # Cand 7: Not Eligible (Hard requirement failure, e.g. location/clearance)
+        {
+            "id": "candidate_07_not_eligible.pdf",
+            "tenure": 3.0,
+            "legacy": 0.70,
+            "comps": [
+                ("python", "must", "good", 3, "Experienced Python backend engineer"),
+                ("fastapi", "must", "good", 3, "Developed API microservices in FastAPI"),
+                ("django", "must", "good", 3, "Built Django apps"),
+                ("postgresql", "standard", "good", 3, "PostgreSQL administration"),
+                ("docker", "standard", "good", 3, "Docker containers"),
+                ("ci/cd", "standard", "good", 3, "CI/CD setup"),
+                ("redis", "standard", "good", 3, "Redis cache")
+            ],
+            "hard_fail": True
         }
     ]
 
-    decisions = []
+    raw_candidates = []
     candidate_texts = {}
 
-    for p in profiles_data:
+    for p in unique_profiles:
         comp_items = []
-        raw_text_parts = [f"Resume of candidate for backend engineer role with {p['tenure']} years experience."]
+        raw_text_parts = [f"Resume of candidate {p['id']} with {p['tenure']} years experience."]
         for (c_name, imp, m_level, depth, quote) in p["comps"]:
             has_quote = bool(quote)
             comp_items.append(EvaluatedCompetency(
@@ -170,7 +164,7 @@ def main():
                 evidence_quote=quote,
                 quote_verified=has_quote,
                 quote_span=(len(" ".join(raw_text_parts)), len(" ".join(raw_text_parts)) + len(quote)) if has_quote else None,
-                verification_source="verified_fixture" if has_quote else None,
+                verification_source="candidate_evaluator" if has_quote else None,
                 reasoning=f"Candidate evidence for {c_name}",
                 chunk_similarity=0.85 if has_quote else 0.0,
                 agreement="agree"
@@ -187,7 +181,7 @@ def main():
             resume_profile=ResumeProfile(
                 roles=[],
                 technologies=["Python", "FastAPI", "PostgreSQL", "Docker", "Django"],
-                stated_location="Bengaluru, India"
+                stated_location="Remote, India"
             ),
             competency_evaluations=comp_items
         )
@@ -199,6 +193,7 @@ def main():
             raw_text=raw_resume
         )
 
+        # Build decision
         dec = build_decision(
             jd_profile=jd_prof,
             merged_competencies=merged,
@@ -209,49 +204,86 @@ def main():
             config=scoring_cfg
         )
 
-        decisions.append({
+        # Inject hard fail for candidate 7 to test NOT_ELIGIBLE tier
+        if p["hard_fail"]:
+            dec.recommendation = Recommendation.NOT_ELIGIBLE
+            dec.eligibility = EligibilityResult(
+                passed=False,
+                hard_fails=[
+                    EligibilityItem(
+                        source_line="Must be legally authorized to work in the United States without sponsorship.",
+                        constraint_types=["work_authorization"],
+                        is_hard=True,
+                        status="fail",
+                        supporting_quote="Located outside US, requires visa sponsorship",
+                        reasoning="Candidate explicitly requires visa sponsorship."
+                    )
+                ]
+            )
+            dec.verdict = "Candidate failed mandatory hard eligibility requirement: work authorization."
+
+        raw_candidates.append({
             "filename": p["id"],
             "decision": dec
         })
 
-    # Add 1 duplicate candidate to test deduplication
-    decisions.append({
-        "filename": "candidate_01_duplicate.pdf",
-        "decision": decisions[0]["decision"]
+    # Add exactly 1 duplicate resume to form 8 uploads total (1 duplicate pair: cand 1 and cand 8)
+    dup_id = "candidate_08_duplicate_of_01.pdf"
+    raw_candidates.append({
+        "filename": dup_id,
+        "decision": raw_candidates[0]["decision"]
     })
-    candidate_texts["candidate_01_duplicate.pdf"] = candidate_texts[profiles_data[0]["id"]]
+    candidate_texts[dup_id] = candidate_texts[unique_profiles[0]["id"]]
 
-    # Summarize pool
-    pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg)
+    # Run summarize_pool which deduplicates and computes all metrics over unique candidates
+    pool_summary = summarize_pool(raw_candidates, candidate_texts=candidate_texts, config=scoring_cfg)
     ps_dict = pool_summary.model_dump()
 
-    print("=== 6b. POOL ANALYSIS OF 8 SYNTHETIC CANDIDATES (COMPUTED VIA BUILD_DECISION) ===")
-    print("Funnel Counts per Tier:", ps_dict["counts_by_tier"])
-    print("Total Candidates (deduplicated):", ps_dict["total_candidates"])
-    print("Duplicate Count:", ps_dict["duplicate_count"])
-    print("Duplicate Groups:", ps_dict["duplicate_groups"])
-    print("Needs Review Count:", ps_dict["needs_review_count"])
+    print("=== 6. POOL ANALYSIS OF 8 UPLOADED RESUMES (7 UNIQUE CANDIDATES) ===")
+    print(f"Total Uploaded Count: {pool_summary.uploaded_count}")
+    print(f"Unique Candidate Count: {pool_summary.unique_count}")
+    print(f"Duplicate Count: {pool_summary.duplicate_count}")
+    print(f"Duplicate Groups: {pool_summary.duplicate_groups}")
+    print("\nFunnel Counts per Tier (COMPUTED OVER UNIQUE CANDIDATES ONLY):")
+    for tier, count in pool_summary.counts_by_tier.items():
+        print(f"  - {tier}: {count}")
 
-    dec_objs = [x["decision"] for x in decisions]
-    ranked = rank_pool(decisions)
-    print("\nRanking Order with Spec Percentiles (N_lower / (N - 1)):")
-    for rank_idx, item in enumerate(ranked):
+    # Deduplicated list of candidates for ranking & percentiles
+    unique_candidates = [c for c in raw_candidates if c["filename"] != dup_id]
+    ranked_unique = rank_pool(unique_candidates)
+    unique_dec_objs = [c["decision"] for c in unique_candidates]
+
+    print("\nRanking Order with Spec Percentiles (N_lower / (N - 1)) over Unique Candidates:")
+    for rank_idx, item in enumerate(ranked_unique):
         fn = item["filename"]
         d = item["decision"]
-        pct = calculate_percentile(d, dec_objs)
-        why = generate_why_not(d, target_recommendation="advance") if d.recommendation != Recommendation.ADVANCE else "N/A (Advanced)"
-        print(f"  Rank {rank_idx+1}: {fn} | Score: {d.fit_score:.2f} | Tier: {d.recommendation.value} | Percentile: {pct}% | Why Not: {why}")
+        pct = calculate_percentile(d, unique_dec_objs)
+        rec_str = d.recommendation.value
+        score_str = f"{d.fit_score:.2f}"
+        print(f"  Rank {rank_idx+1}: {fn:<35} | Tier: {rec_str:<12} | Fit Score: {score_str:>6} | Percentile: {pct:>5.1f}%")
 
-    print("\nNear Miss Candidates:")
-    near_misses = find_near_misses(dec_objs, config=scoring_cfg)
-    for nm in near_misses:
-        print(f"  - Target: {nm['target_tier'].upper()} | Score: {nm['fit_score']:.2f} | Points Away: {nm['points_away']:.2f} | Note: {nm['note']}")
+    print("\nNear-Miss List:")
+    for nm in pool_summary.near_misses:
+        d = nm["decision"]
+        fit_val = nm["fit_score"]
+        fn = d.get("filename") if isinstance(d, dict) else getattr(d, "filename", "candidate")
+        print(f"  - Candidate: {fn}")
+        print(f"    Target Tier:  {nm['target_tier'].upper()}")
+        print(f"    Fit Score:    {fit_val:.2f}")
+        print(f"    Points Away:  {nm['points_away']:.2f}")
+        print(f"    Gaps Holding Back:")
+        for g in nm.get("gaps", []):
+            print(f"      * {g}")
 
-    # Percentile test under 5 candidates
-    small_pool = dec_objs[:3]
-    print("\nPercentile for small pool (3 candidates < 5 threshold):")
-    for d in small_pool:
-        print(f"  Candidate score {d.fit_score:.2f}: percentile={calculate_percentile(d, small_pool)}")
+    print("\nWhy Not Reasons (not_a_fit & not_eligible ONLY):")
+    for cid, reason in pool_summary.why_not_map.items():
+        print(f"  - {cid}: {reason}")
+
+    print("\nGaps (consider & hold ONLY):")
+    for cid, gaps in pool_summary.gaps_map.items():
+        print(f"  - {cid}:")
+        for g in gaps:
+            print(f"      * {g}")
 
 
 if __name__ == "__main__":

@@ -98,11 +98,13 @@ def find_near_misses(
             if 0 < diff <= margin:
                 top_concerns = [_get_field(c, "competency_name", "") for c in (concerns or [])[:2]]
                 top_strengths = [_get_field(s, "competency_name", "") for s in (strengths or [])[:1]]
+                gaps = [f"{_get_field(c, 'competency_name', '')}: {_get_field(c, 'reasoning', '')}" for c in (concerns or [])]
                 near_misses.append({
                     "fit_score": fit_val,
                     "target_tier": "advance",
                     "points_away": round(diff, 2),
                     "note": f"Strong in {', '.join(top_strengths) if top_strengths else 'core skills'}, but {', '.join(top_concerns) if top_concerns else 'depth gaps'} held back score",
+                    "gaps": gaps,
                     "decision": d
                 })
         elif rec_val == "hold":
@@ -111,11 +113,13 @@ def find_near_misses(
             if 0 < diff <= margin:
                 top_concerns = [_get_field(c, "competency_name", "") for c in (concerns or [])[:2]]
                 top_strengths = [_get_field(s, "competency_name", "") for s in (strengths or [])[:1]]
+                gaps = [f"{_get_field(c, 'competency_name', '')}: {_get_field(c, 'reasoning', '')}" for c in (concerns or [])]
                 near_misses.append({
                     "fit_score": fit_val,
                     "target_tier": "consider",
                     "points_away": round(diff, 2),
                     "note": f"Strong in {', '.join(top_strengths) if top_strengths else 'core skills'}, but lacks evidence in {', '.join(top_concerns) if top_concerns else 'required competencies'}",
+                    "gaps": gaps,
                     "decision": d
                 })
     return near_misses
@@ -155,10 +159,57 @@ def generate_why_not(decision: Any, target_recommendation: Optional[str] = None)
 
 def summarize_pool(
     decisions: List[Any],
-    candidate_texts: Optional[List[str]] = None,
+    candidate_texts: Optional[Any] = None,
     config: Optional[dict] = None
 ) -> PoolSummary:
-    """Computes comprehensive summary statistics for a pool of candidate decisions."""
+    """
+    Computes comprehensive summary statistics for a pool of candidate decisions.
+    Deduplicates candidates by normalized-text sha256 when candidate_texts is provided.
+    All funnel counts, tier breakdowns, near-misses, why-not reasons, and gaps
+    are computed strictly over unique candidates.
+    """
+    # 1. Deduplicate if candidate_texts provided
+    duplicate_groups = []
+    unique_indices = list(range(len(decisions)))
+
+    def _get_id(idx: int, item: Any) -> str:
+        if isinstance(item, dict) and "filename" in item:
+            return item["filename"]
+        fn = getattr(item, "filename", None)
+        if fn:
+            return fn
+        return f"candidate_{idx+1}"
+
+    if candidate_texts:
+        hashes = {}
+        for idx, item in enumerate(decisions):
+            cid = _get_id(idx, item)
+            txt = ""
+            if isinstance(candidate_texts, dict):
+                txt = candidate_texts.get(cid, "")
+            elif isinstance(candidate_texts, (list, tuple)) and idx < len(candidate_texts):
+                txt = candidate_texts[idx]
+            norm = " ".join(txt.strip().lower().split()) if txt else f"__empty_{idx}__"
+            h = hashlib.sha256(norm.encode("utf-8")).hexdigest()
+            hashes.setdefault(h, []).append((idx, cid))
+
+        unique_indices = []
+        for h, group in hashes.items():
+            kept_idx, kept_id = group[0]
+            unique_indices.append(kept_idx)
+            if len(group) > 1:
+                dup_ids = [cid for _, cid in group[1:]]
+                duplicate_groups.append({
+                    "kept": kept_id,
+                    "duplicates": dup_ids,
+                    "all": [kept_id] + dup_ids
+                })
+        unique_indices.sort()
+
+    unique_decisions = [decisions[i] for i in unique_indices]
+    duplicate_count = len(decisions) - len(unique_decisions)
+
+    # 2. Compute funnel counts & analytics over unique candidates only
     counts_by_tier = {
         Recommendation.ADVANCE.value: 0,
         Recommendation.CONSIDER.value: 0,
@@ -169,8 +220,11 @@ def summarize_pool(
     needs_review_count = 0
     parse_failure_count = 0
     why_not_map = {}
+    gaps_map = {}
 
-    for i, d in enumerate(decisions):
+    for idx in unique_indices:
+        d = decisions[idx]
+        cid = _get_id(idx, d)
         rec = _get_field(d, "recommendation")
         if hasattr(rec, "value"):
             t_val = rec.value
@@ -191,31 +245,26 @@ def summarize_pool(
                 break
 
         if t_val in [Recommendation.NOT_A_FIT.value, Recommendation.NOT_ELIGIBLE.value]:
-            why_not_map[f"candidate_{i+1}"] = generate_why_not(d)
+            why_not_map[cid] = generate_why_not(d)
+        elif t_val in [Recommendation.CONSIDER.value, Recommendation.HOLD.value]:
+            concerns = _get_field(d, "concerns", []) or []
+            gaps_map[cid] = [
+                f"{_get_field(c, 'competency_name', '')}: {_get_field(c, 'reasoning', '')}"
+                for c in concerns
+            ]
 
-    # Duplicate detection by text sha256
-    duplicate_groups = []
-    if candidate_texts:
-        hashes = {}
-        text_list = list(candidate_texts.values()) if isinstance(candidate_texts, dict) else candidate_texts
-        for idx, txt in enumerate(text_list):
-            norm = " ".join(txt.strip().lower().split())
-            if not norm:
-                continue
-            h = hashlib.sha256(norm.encode("utf-8")).hexdigest()
-            hashes.setdefault(h, []).append(f"candidate_{idx+1}")
-        duplicate_groups = [group for group in hashes.values() if len(group) > 1]
-
-    duplicate_count = sum(len(g) for g in duplicate_groups)
-    near_misses = find_near_misses(decisions, config=config)
+    near_misses = find_near_misses(unique_decisions, config=config)
 
     return PoolSummary(
-        total_candidates=len(decisions),
+        total_candidates=len(unique_decisions),
+        uploaded_count=len(decisions),
+        unique_count=len(unique_decisions),
         counts_by_tier=counts_by_tier,
         needs_review_count=needs_review_count,
         parse_failure_count=parse_failure_count,
         duplicate_count=duplicate_count,
         duplicate_groups=duplicate_groups,
         near_misses=near_misses,
-        why_not_map=why_not_map
+        why_not_map=why_not_map,
+        gaps_map=gaps_map
     )

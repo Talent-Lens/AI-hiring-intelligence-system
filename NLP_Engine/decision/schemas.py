@@ -96,13 +96,16 @@ class ResumeFacts(BaseModel):
 
 class PoolSummary(BaseModel):
     total_candidates: int
+    uploaded_count: int = 0
+    unique_count: int = 0
     counts_by_tier: Dict[str, int]
     needs_review_count: int
     parse_failure_count: int
     duplicate_count: int
-    duplicate_groups: List[List[str]] = Field(default_factory=list)
+    duplicate_groups: List[Dict[str, Any]] = Field(default_factory=list)
     near_misses: List[Dict[str, Any]] = Field(default_factory=list)
     why_not_map: Dict[str, str] = Field(default_factory=dict)
+    gaps_map: Dict[str, List[str]] = Field(default_factory=dict)
 
     @property
     def total(self) -> int:
