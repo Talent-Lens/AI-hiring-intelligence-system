@@ -113,6 +113,9 @@ def build_decision(
     # Sanitize evaluations under strict quote verification policy
     comp_evals = []
     unverified_claims_names = []
+    model_claims_count = 0
+    unverified_claims_count = 0
+
     for comp in raw_comp_evals:
         if hasattr(comp, "model_copy"):
             c = comp.model_copy(deep=True)
@@ -122,6 +125,7 @@ def build_decision(
             c = copy.copy(comp)
 
         match_level = getattr(c, "match_level", c.get("match_level", "not_evidenced") if isinstance(c, dict) else "not_evidenced")
+        initial_claimed_level = getattr(comp, "model_claimed_level", None) or match_level
         depth = float(getattr(c, "depth", c.get("depth", 0) if isinstance(c, dict) else 0))
         quote = getattr(c, "evidence_quote", c.get("evidence_quote", "") if isinstance(c, dict) else "")
         quote_verified = getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False)
@@ -136,6 +140,11 @@ def build_decision(
 
         unverified_policy = str(cfg.get("unverified_claim_policy", "zero_credit")).lower().strip()
         is_verified = (quote_verified is True) and (verif_src in ALLOWED_VERIFICATION_SOURCES)
+
+        if initial_claimed_level != "not_evidenced":
+            model_claims_count += 1
+            if not is_verified or (initial_claimed_level == "strong" and (not quote or not str(quote).strip())):
+                unverified_claims_count += 1
 
         if match_level != "not_evidenced":
             if not is_verified:
@@ -173,6 +182,13 @@ def build_decision(
             _set(c, "verification_source", None)
 
         comp_evals.append(c)
+
+    if model_claims_count > 0:
+        pre_unverified_share = unverified_claims_count / float(model_claims_count)
+        pre_verification_pass_rate = (model_claims_count - unverified_claims_count) / float(model_claims_count)
+    else:
+        pre_unverified_share = 0.0
+        pre_verification_pass_rate = 1.0
 
     # Wrap sanitized evaluations into an evaluation container for flags and confidence
     eval_for_flags = candidate_evaluation
@@ -216,7 +232,9 @@ def build_decision(
         resume_facts=resume_facts,
         flags=flags,
         engine_mode="llm",
-        config=cfg
+        config=cfg,
+        unverified_share=pre_unverified_share,
+        verification_pass_rate=pre_verification_pass_rate
     )
     conf_raw = conf_res.confidence_raw
     conf_score = conf_res.confidence
@@ -256,9 +274,15 @@ def build_decision(
     if unmet_stated_must_count >= multi_thresh:
         if tier in [Recommendation.ADVANCE, Recommendation.CONSIDER]:
             tier = Recommendation.HOLD
+            caps_applied.append(f"must_have_multi_unmet_cap ({unmet_stated_must_count})")
+        else:
+            caps_applied.append(f"must_have_multi_unmet ({unmet_stated_must_count})")
     elif unmet_stated_must_count == 1:
         if tier == Recommendation.ADVANCE:
             tier = Recommendation.CONSIDER
+            caps_applied.append("must_have_single_unmet_cap")
+        else:
+            caps_applied.append("must_have_single_unmet")
 
     # 3. Eligibility hard fail override:
     if not eligibility_res.passed:

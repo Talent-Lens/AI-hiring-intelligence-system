@@ -841,6 +841,7 @@ def test_scoring_reproducibility_eval_strong_backend(scoring_cfg):
     """Reproducibility test asserting coverage == 0.7291 and score == 79.71 for eval_strong_backend.json."""
     from NLP_Engine.jd.jd_profile import build_deterministic_profile
     from NLP_Engine.jd.rubric_builder import RubricBuilder
+    from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply
 
     jd_path = Path("tests/fixtures/jds/backend_engineer.txt")
     jd_prof = build_deterministic_profile(jd_path.read_text(encoding="utf-8"))
@@ -848,8 +849,16 @@ def test_scoring_reproducibility_eval_strong_backend(scoring_cfg):
     merged_comps = RubricBuilder.merge_competencies(jd_prof.stated_competencies, rubric, jd_prof.jd_sufficiency_score)
 
     eval_path = "tests/fixtures/evaluations/eval_strong_backend.json"
-    with open(eval_path, "r", encoding="utf-8") as f:
-        cand_eval = CandidateEvaluation(**json.load(f))
+    resume_path = "tests/fixtures/resumes/synthetic_strong_backend.txt"
+    raw_reply = json.loads(Path(eval_path).read_text(encoding="utf-8"))
+    resume_text = Path(resume_path).read_text(encoding="utf-8")
+
+    cand_eval = evaluate_from_reply(
+        reply_json_or_dict=raw_reply,
+        resume_text=resume_text,
+        jd_profile=jd_prof,
+        merged_competencies=merged_comps
+    )
 
     scores = compute_scores(
         candidate_eval=cand_eval,
@@ -1222,15 +1231,23 @@ def test_four_decimal_reproducibility_three_backend_fixtures(scoring_cfg):
     rubric = RubricBuilder.select_rubric(jd_prof.role_family, jd_prof.seniority, jd_prof.title)
     merged = RubricBuilder.merge_competencies(jd_prof.stated_competencies, rubric, jd_prof.jd_sufficiency_score)
 
+    from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply
+
     expectations = {
-        "tests/fixtures/evaluations/eval_strong_backend.json": (0.7291, 0.8054),
-        "tests/fixtures/evaluations/eval_transferable_backend.json": (0.6019, 0.8054),
-        "tests/fixtures/evaluations/eval_missing_must_backend.json": (0.2035, 0.2826)
+        ("tests/fixtures/evaluations/eval_strong_backend.json", "tests/fixtures/resumes/synthetic_strong_backend.txt"): (0.7291, 0.8054),
+        ("tests/fixtures/evaluations/eval_transferable_backend.json", "tests/fixtures/resumes/synthetic_transferable_backend.txt"): (0.6019, 0.8054),
+        ("tests/fixtures/evaluations/eval_missing_must_backend.json", "tests/fixtures/resumes/synthetic_missing_must_backend.txt"): (0.2035, 0.2826)
     }
 
-    for fx_path, (exp_cov, exp_dep) in expectations.items():
-        with open(fx_path, "r", encoding="utf-8") as f:
-            cand_eval = CandidateEvaluation(**json.load(f))
+    for (fx_path, res_path), (exp_cov, exp_dep) in expectations.items():
+        raw_reply = json.loads(Path(fx_path).read_text(encoding="utf-8"))
+        resume_text = Path(res_path).read_text(encoding="utf-8")
+        cand_eval = evaluate_from_reply(
+            reply_json_or_dict=raw_reply,
+            resume_text=resume_text,
+            jd_profile=jd_prof,
+            merged_competencies=merged
+        )
         scores = compute_scores(
             candidate_eval=cand_eval,
             merged_competencies=merged,
@@ -1709,6 +1726,200 @@ def test_confidence_number_vs_label_capping(scoring_cfg):
     assert res_med.confidence <= 0.74, f"Medium label confidence must be <= 0.74, got {res_med.confidence}"
     assert res_med.confidence_raw > 0.75, f"Raw confidence was {res_med.confidence_raw}"
     assert any("capped_to_label_ceiling" in c for c in res_med.caps_applied)
+
+
+def test_production_evaluation_fixtures_hierarchy(scoring_cfg):
+    """
+    Production-path test for hand-built fixtures:
+    reply + resume text + JD -> evaluate_from_reply -> build_decision.
+    Asserts:
+    - strong > transferable > missing-must in fit score
+    - keyword-stuffed fit < 40 with keyword_heavy_thin_evidence flag (not zero)
+    - intern fixture is scored
+    - missing-must fixture has must-have cap
+    - invented quotes are downgraded
+    - coverage > 0 for first four fixtures
+    """
+    from NLP_Engine.jd.jd_profile import build_deterministic_profile
+    from NLP_Engine.jd.rubric_builder import RubricBuilder
+    from NLP_Engine.evaluation.candidate_evaluator import evaluate_from_reply
+    from NLP_Engine.utils import extract_text_from_file
+
+    jd_backend = build_deterministic_profile(Path("tests/fixtures/jds/backend_engineer.txt").read_text(encoding="utf-8"))
+    rubric_b = RubricBuilder.select_rubric(jd_backend.role_family, jd_backend.seniority, jd_backend.title)
+    merged_b = RubricBuilder.merge_competencies(jd_backend.stated_competencies, rubric_b, jd_backend.jd_sufficiency_score)
+
+    def run_prod_pipeline(eval_name, res_name, jd_prof, merged, tenure=3.7):
+        rep = json.loads(Path(f"tests/fixtures/evaluations/{eval_name}").read_text(encoding="utf-8"))
+        res_p = Path(f"tests/fixtures/resumes/{res_name}")
+        txt = extract_text_from_file(str(res_p)) if res_p.suffix == ".pdf" else res_p.read_text(encoding="utf-8")
+        ceval = evaluate_from_reply(
+            reply_json_or_dict=rep,
+            resume_text=txt,
+            jd_profile=jd_prof,
+            merged_competencies=merged,
+            filename=res_name
+        )
+        return build_decision(
+            jd_profile=jd_prof,
+            merged_competencies=merged,
+            candidate_evaluation=ceval,
+            resume_facts=ResumeFacts(total_experience=tenure, tenure_range=(tenure, tenure), raw_text=txt),
+            legacy_result={"final_score": 0.85, "rule_score": 0.80, "total_experience": tenure},
+            engine_mode="llm",
+            config=scoring_cfg
+        )
+
+    dec_strong = run_prod_pipeline("eval_strong_backend.json", "synthetic_strong_backend.txt", jd_backend, merged_b, 3.7)
+    dec_trans = run_prod_pipeline("eval_transferable_backend.json", "synthetic_transferable_backend.txt", jd_backend, merged_b, 2.5)
+    dec_miss = run_prod_pipeline("eval_missing_must_backend.json", "synthetic_missing_must_backend.txt", jd_backend, merged_b, 1.7)
+    dec_key = run_prod_pipeline("eval_keyword_stuffed.json", "synthetic_keyword_stuffed.txt", jd_backend, merged_b, 0.0)
+
+    # Intern test
+    jd_intern = build_deterministic_profile(Path("tests/fixtures/jds/hackerrank_sde_intern.txt").read_text(encoding="utf-8"))
+    rubric_i = RubricBuilder.select_rubric(jd_intern.role_family, jd_intern.seniority, jd_intern.title)
+    merged_i = RubricBuilder.merge_competencies(jd_intern.stated_competencies, rubric_i, jd_intern.jd_sufficiency_score)
+    dec_intern = run_prod_pipeline("eval_intern_projects.json", "synthetic_intern_projects.txt", jd_intern, merged_i, 0.0)
+
+    # Invented quotes test
+    dec_inv = run_prod_pipeline("ingest_synthetic_invented_quotes.json", "synthetic_single_column.pdf", jd_backend, merged_b, 3.7)
+
+    # 1. Fit score hierarchy: strong > transferable > missing-must
+    assert dec_strong.fit_score > dec_trans.fit_score > dec_miss.fit_score, (
+        f"Hierarchy violated: strong={dec_strong.fit_score}, trans={dec_trans.fit_score}, miss={dec_miss.fit_score}"
+    )
+
+    # 2. Coverage > 0 for first four fixtures
+    assert dec_strong.score_breakdown.coverage > 0.0
+    assert dec_trans.score_breakdown.coverage > 0.0
+    assert dec_miss.score_breakdown.coverage > 0.0
+    assert dec_intern.score_breakdown.coverage > 0.0
+
+    # 3. Keyword-stuffed fit < 40 with keyword_heavy_thin_evidence flag (not zero)
+    assert 0 < dec_key.fit_score < 40.0, f"Keyword fit score expected in (0, 40), got {dec_key.fit_score}"
+    assert any(f.id == "keyword_heavy_thin_evidence" for f in dec_key.flags)
+
+    # 4. Intern fixture is scored
+    assert dec_intern.fit_score > 50.0
+    assert dec_intern.recommendation in (Recommendation.ADVANCE, Recommendation.CONSIDER)
+
+    # 5. Missing-must fixture has must-have cap
+    assert any("must" in c for c in dec_miss.caps_applied)
+    assert dec_miss.recommendation == Recommendation.HOLD
+
+    # 6. Invented quotes are downgraded
+    assert any(f.id == "unverified_claims" for f in dec_inv.flags)
+
+
+def test_confidence_pre_downgrade_claims_policy_alignment(scoring_cfg):
+    """
+    Test that confidence metrics are computed from model claims before downgrade.
+    For k = 0, 1, 3, 4 both policies ('zero_credit' and 'ladder') yield the exact
+    same label and ceiling, and a 'high' label with needs_review=True caused by
+    unverified claims never occurs.
+    """
+    from NLP_Engine.llm.schemas import (
+        CandidateEvaluation, EvaluatedCompetency, ResumeProfile,
+        CompetencyStated, JDProfile
+    )
+    from NLP_Engine.decision.schemas import ResumeFacts
+    from NLP_Engine.decision.decision_builder import build_decision
+
+    skills = ["Python", "FastAPI", "PostgreSQL", "Docker", "Redis", "CI/CD", "Kubernetes", "System Design"]
+
+    def make_8_comp_eval(k_unverified: int) -> CandidateEvaluation:
+        comps = []
+        for i, s_name in enumerate(skills):
+            is_unver = (i < k_unverified)
+            comps.append(EvaluatedCompetency(
+                name=s_name,
+                source="stated",
+                importance="must" if i < 3 else "standard",
+                match_level="good",
+                depth=3,
+                evidence_quote=f"Evidenced quote for {s_name} in text." if not is_unver else f"Invented quote {s_name}",
+                quote_verified=not is_unver,
+                quote_span=(10, 50) if not is_unver else (-1, -1),
+                verification_source="candidate_evaluator" if not is_unver else None,
+                reasoning=f"Reasoning for {s_name}",
+                chunk_similarity=0.85 if not is_unver else 0.0,
+                agreement="agree"
+            ))
+        return CandidateEvaluation(
+            filename_or_id="synthetic_conf_test.pdf",
+            engine_mode="llm",
+            resume_profile=ResumeProfile(roles=[], technologies=skills),
+            competency_evaluations=comps
+        )
+
+    base_jd = JDProfile(
+        title="Senior Backend Engineer",
+        role_family="backend",
+        seniority="senior",
+        stated_competencies=[CompetencyStated(name=s, importance="must" if i < 3 else "standard", source="stated") for i, s in enumerate(skills)],
+        jd_sufficiency_score=85,
+        reason="Test JD"
+    )
+    base_merged = [{"name": s, "source": "stated", "importance": "must" if i < 3 else "standard", "weight": 4.0 if i < 3 else 2.0} for i, s in enumerate(skills)]
+    facts = ResumeFacts(
+        total_experience=5.0,
+        tenure_range=(5.0, 5.0),
+        tenure_source="calculated",
+        raw_text="Extensive engineering experience with backend systems. " * 40,
+        sections_found=["experience", "skills", "projects", "education"]
+    )
+    leg_res = {"final_score": 0.85, "rule_score": 0.85, "total_experience": 5.0}
+
+    results = {}
+    for policy in ["zero_credit", "ladder"]:
+        results[policy] = {}
+        for k in [0, 1, 3, 4]:
+            cfg = copy.deepcopy(scoring_cfg)
+            cfg["unverified_claim_policy"] = policy
+            ceval = make_8_comp_eval(k)
+            dec = build_decision(
+                jd_profile=base_jd,
+                merged_competencies=base_merged,
+                candidate_evaluation=ceval,
+                resume_facts=facts,
+                legacy_result=leg_res,
+                engine_mode="llm",
+                config=cfg
+            )
+            results[policy][k] = dec
+
+            # Assert: High label with needs_review caused by unverified claims must NEVER occur
+            flag_ids = [f.id for f in dec.flags]
+            if "unverified_claims" in flag_ids:
+                assert dec.confidence_label != "high", f"Policy {policy}, k={k}: label cannot be high with unverified_claims flag"
+
+    for k in [0, 1, 3, 4]:
+        dec_zero = results["zero_credit"][k]
+        dec_ladder = results["ladder"][k]
+        assert dec_zero.confidence_label == dec_ladder.confidence_label, (
+            f"k={k}: zero_credit label ({dec_zero.confidence_label}) != ladder label ({dec_ladder.confidence_label})"
+        )
+        assert dec_zero.confidence_score == dec_ladder.confidence_score, (
+            f"k={k}: zero_credit conf ({dec_zero.confidence_score}) != ladder conf ({dec_ladder.confidence_score})"
+        )
+        assert dec_zero.needs_review == dec_ladder.needs_review, (
+            f"k={k}: zero_credit needs_review ({dec_zero.needs_review}) != ladder needs_review ({dec_ladder.needs_review})"
+        )
+
+    # Specific label expectations
+    assert results["zero_credit"][0].confidence_label == "high"
+    assert results["zero_credit"][0].needs_review is False
+
+    assert results["zero_credit"][1].confidence_label == "high"
+    assert results["zero_credit"][1].needs_review is False
+
+    assert results["zero_credit"][3].confidence_label == "medium"
+    assert results["zero_credit"][3].confidence_score <= 0.74
+    assert results["zero_credit"][3].needs_review is True
+
+    assert results["zero_credit"][4].confidence_label == "low"
+    assert results["zero_credit"][4].confidence_score <= 0.49
+    assert results["zero_credit"][4].needs_review is True
 
 
 

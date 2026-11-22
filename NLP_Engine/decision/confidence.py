@@ -49,12 +49,22 @@ def evaluate_confidence(
     conf_inputs = getattr(candidate_eval, "confidence_inputs", None)
     comp_evals = getattr(candidate_eval, "competency_evaluations", []) if hasattr(candidate_eval, "competency_evaluations") else (candidate_eval.get("competency_evaluations", []) if isinstance(candidate_eval, dict) else [])
 
-    if comp_evals:
-        evidenced_comps = [c for c in comp_evals if getattr(c, "match_level", c.get("match_level", "") if isinstance(c, dict) else "") != "not_evidenced"]
-        if evidenced_comps:
-            verified_count = sum(1 for c in evidenced_comps if getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False))
-            verification_pass_rate = verified_count / float(len(evidenced_comps))
-            unverified_share = (len(evidenced_comps) - verified_count) / float(len(evidenced_comps))
+    if "unverified_share" in kwargs and "verification_pass_rate" in kwargs:
+        unverified_share = float(kwargs["unverified_share"])
+        verification_pass_rate = float(kwargs["verification_pass_rate"])
+    elif comp_evals:
+        claims = [
+            c for c in comp_evals
+            if (getattr(c, "model_claimed_level", None) or getattr(c, "match_level", c.get("match_level", "") if isinstance(c, dict) else "")) != "not_evidenced"
+        ]
+        if claims:
+            verified_count = sum(
+                1 for c in claims
+                if getattr(c, "quote_verified", c.get("quote_verified", False) if isinstance(c, dict) else False)
+                and getattr(c, "verification_source", c.get("verification_source", None) if isinstance(c, dict) else None) in ("candidate_evaluator", "ingest_verifier")
+            )
+            verification_pass_rate = verified_count / float(len(claims))
+            unverified_share = (len(claims) - verified_count) / float(len(claims))
         else:
             verification_pass_rate = 1.0
             unverified_share = 0.0
@@ -63,7 +73,7 @@ def evaluate_confidence(
         unverified_share = 1.0 - verification_pass_rate
     else:
         verification_pass_rate = kwargs.get("verification_pass_rate", 1.0)
-        unverified_share = 1.0 - verification_pass_rate
+        unverified_share = kwargs.get("unverified_share", 1.0 - verification_pass_rate)
 
     if conf_inputs:
         legacy_agreement_rate = getattr(conf_inputs, "legacy_agreement_rate", 0.8)
@@ -134,14 +144,19 @@ def evaluate_confidence(
             caps_applied.append("all_unknown_eligibility")
 
     # Cap 4: Unverified quotes share caps confidence
-    unverif_med_thresh = float(conf_cfg.get("unverified_medium_threshold", 0.25))
-    unverif_low_thresh = float(conf_cfg.get("unverified_low_threshold", 0.50))
+    unverif_med_thresh = float(conf_cfg.get("unverified_medium_threshold", caps.get("unverified_medium_threshold", 0.25)))
+    unverif_low_thresh = float(conf_cfg.get("unverified_low_threshold", caps.get("unverified_low_threshold", 0.50)))
     if unverified_share >= unverif_low_thresh:
         label = "low"
         caps_applied.append(f"unverified_share >= {unverif_low_thresh:.2f}")
     elif unverified_share >= unverif_med_thresh and label == "high":
         label = "medium"
         caps_applied.append(f"unverified_share >= {unverif_med_thresh:.2f}")
+
+    flag_ids = [getattr(f, "id", f.get("id", "") if isinstance(f, dict) else "") for f in (flags or [])]
+    if "unverified_claims" in flag_ids and label == "high":
+        label = "medium"
+        caps_applied.append("unverified_claims_flag")
 
     # Numeric value after caps: never above the ceiling of the final label
     conf_capped = conf_raw
