@@ -48,6 +48,8 @@ class JobService:
         
         # Merge hiring brief if provided (3.2b)
         if hiring_brief:
+            if isinstance(hiring_brief, str):
+                hiring_brief = {"notes": hiring_brief}
             if hiring_brief.get("title"):
                 jd_profile.title = hiring_brief["title"]
             if hiring_brief.get("level"):
