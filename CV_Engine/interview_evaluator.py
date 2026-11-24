@@ -112,11 +112,23 @@ def evaluate_spoken_answer(question_text, spoken_transcript):
         "evaluation_feedback": feedback
     }
 
-def calculate_multifactor_verdict(resume_nlp_score=0.75, spoken_answer_score=0.80, visual_confidence_score=82.0, is_written_mode=False):
+def calculate_multifactor_verdict(
+    resume_nlp_score=0.75,
+    spoken_answer_score=0.80,
+    visual_confidence_score=82.0,
+    is_written_mode=False,
+    nlp_tier=None,
+    nlp_confidence_label=None,
+    score_source=None
+):
     """
     Aggregates multi-factor signals into a final objective HireVision hiring recommendation.
-    Camera Mode:  Resume NLP Match (45%) + Spoken Answer Quality (35%) + CV Visual Confidence (20%).
+    Camera Mode:  Resume NLP Match (40%) + Spoken Answer Quality (40%) + CV Visual Confidence (20%).
     Written Mode: Resume NLP Match (55%) + Written Technical Answer (45%). (CV Visual metrics N/A).
+    Addendum B5:
+    - If nlp_tier == 'not_eligible': verdict cannot be a positive recommendation whatever other scores are.
+    - If nlp_confidence_label == 'low' or score_source == 'legacy': verdict carries a needs-human-review note.
+    - Missing fields behave backward-compatibly.
     """
     if is_written_mode:
         final_weighted_score = round(
@@ -127,8 +139,8 @@ def calculate_multifactor_verdict(resume_nlp_score=0.75, spoken_answer_score=0.8
     else:
         vis_norm = visual_confidence_score / 100.0 if visual_confidence_score > 1.0 else visual_confidence_score
         final_weighted_score = round(
-            (0.45 * resume_nlp_score) +
-            (0.35 * spoken_answer_score) +
+            (0.40 * resume_nlp_score) +
+            (0.40 * spoken_answer_score) +
             (0.20 * vis_norm),
             4
         )
@@ -148,12 +160,37 @@ def calculate_multifactor_verdict(resume_nlp_score=0.75, spoken_answer_score=0.8
         verdict_badge = "weak"
         recommendation = "Candidate does not meet minimum technical & interview criteria"
 
+    # Addendum B5: Not eligible hard constraint override
+    is_not_eligible = (nlp_tier and str(nlp_tier).strip().lower() == "not_eligible")
+    if is_not_eligible:
+        verdict = "NOT ELIGIBLE - REJECT"
+        verdict_badge = "not_eligible"
+        recommendation = "Candidate failed mandatory job eligibility constraints; cannot proceed to interview rounds"
+
+    # Addendum B5: Low confidence or legacy fallback human-review note
+    needs_human_review = False
+    review_reasons = []
+    if nlp_confidence_label and str(nlp_confidence_label).strip().lower() == "low":
+        needs_human_review = True
+        review_reasons.append("low NLP confidence")
+    if score_source and str(score_source).strip().lower() == "legacy":
+        needs_human_review = True
+        review_reasons.append("rule-based legacy scoring fallback")
+
+    if needs_human_review and not is_not_eligible:
+        review_note = f" [NEEDS HUMAN REVIEW: Scored with {', '.join(review_reasons)}]"
+        recommendation += review_note
+
     return {
         "final_hiring_score": final_score_pct,
         "verdict": verdict,
         "verdict_badge": verdict_badge,
         "recommendation": recommendation,
         "is_written_mode": is_written_mode,
+        "needs_human_review": needs_human_review,
+        "nlp_tier": nlp_tier,
+        "nlp_confidence_label": nlp_confidence_label,
+        "score_source": score_source,
         "signal_breakdown": {
             "resume_nlp_score_pct": round(resume_nlp_score * 100, 1),
             "spoken_answer_score_pct": round(spoken_answer_score * 100, 1),

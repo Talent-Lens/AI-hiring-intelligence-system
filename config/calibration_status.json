@@ -1,0 +1,13 @@
+{
+  "promoted": false,
+  "date": null,
+  "labeled_pairs_count": 0,
+  "metrics": {},
+  "passed_gates": [],
+  "failed_gates": [
+    "live_validation_pending",
+    "insufficient_labeled_pairs",
+    "accuracy_below_threshold",
+    "fairness_suite_pending"
+  ]
+}

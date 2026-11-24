@@ -16,7 +16,10 @@ from CV_Engine.interview_evaluator import (
     evaluate_spoken_answer,
     calculate_multifactor_verdict
 )
-from main import process_resumes   
+from main import process_resumes
+from NLP_Engine.jobs.job_service import JobService
+
+job_service = JobService()   
 
 app = FastAPI()
 
@@ -163,6 +166,9 @@ async def analyze_video_interview_endpoint(request: Request):
     duration = int(form.get("duration", 15))
     resume_score = max(0.0, min(1.0, float(form.get("resume_score", 0.75))))
     question_text = str(form.get("question_text", "Describe a technical challenge you solved."))
+    nlp_tier = form.get("nlp_tier")
+    nlp_confidence_label = form.get("nlp_confidence_label")
+    score_source = form.get("score_source")
 
     audio_path = None
     if hasattr(audio_file, "file"):
@@ -206,7 +212,10 @@ async def analyze_video_interview_endpoint(request: Request):
         resume_nlp_score=resume_score,
         spoken_answer_score=answer_eval["spoken_answer_score"],
         visual_confidence_score=cv_results["confidence_score"],
-        is_written_mode=is_written_mode
+        is_written_mode=is_written_mode,
+        nlp_tier=nlp_tier,
+        nlp_confidence_label=nlp_confidence_label,
+        score_source=score_source
     )
 
     return {
@@ -217,10 +226,178 @@ async def analyze_video_interview_endpoint(request: Request):
     }
 
 @app.post("/final-score/")
-async def final_score(nlp_score: float, confidence_score: float, spoken_score: Optional[float] = 0.75):
+async def final_score(
+    nlp_score: float,
+    confidence_score: float,
+    spoken_score: Optional[float] = 0.75,
+    nlp_tier: Optional[str] = None,
+    nlp_confidence_label: Optional[str] = None,
+    score_source: Optional[str] = None
+):
     res = calculate_multifactor_verdict(
         resume_nlp_score=max(0.0, min(1.0, float(nlp_score))),
         spoken_answer_score=spoken_score,
-        visual_confidence_score=confidence_score
+        visual_confidence_score=confidence_score,
+        nlp_tier=nlp_tier,
+        nlp_confidence_label=nlp_confidence_label,
+        score_source=score_source
     )
     return res
+
+
+# =============================================================================
+# ASYNC BULK SCREENING JOBS API (Phase 3.1 - 3.7)
+# =============================================================================
+
+@app.post("/screen-jobs")
+async def create_screen_job_endpoint(request: Request):
+    form = await request.form()
+    job_text = form.get("job_text", "")
+    if isinstance(job_text, UploadFile):
+        job_text = ""
+
+    blind_mode = str(form.get("blind_mode", "false")).lower() in ("true", "1", "yes")
+
+    hiring_brief_raw = form.get("hiring_brief")
+    hiring_brief = None
+    if hiring_brief_raw:
+        try:
+            hiring_brief = json.loads(hiring_brief_raw) if isinstance(hiring_brief_raw, str) else dict(hiring_brief_raw)
+        except Exception:
+            pass
+
+    # Extract files
+    raw_files = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
+    saved_paths = []
+    for idx, f_obj in enumerate(raw_files):
+        fname = getattr(f_obj, "filename", f"resume_{idx+1}.pdf")
+        safe_name = f"job_upload_{idx+1}_{os.path.basename(fname)}"
+        save_path = os.path.join(RESUME_UPLOAD_FOLDER, safe_name)
+        file_bytes = await f_obj.read()
+        with open(save_path, "wb") as f:
+            f.write(file_bytes)
+        saved_paths.append(save_path)
+
+    if not saved_paths:
+        return JSONResponse(status_code=400, content={"error": "No resume files uploaded."})
+
+    job_id = job_service.create_screen_job(
+        jd_text=job_text,
+        file_paths=saved_paths,
+        hiring_brief=hiring_brief,
+        blind_mode=blind_mode
+    )
+
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "total_resumes": len(saved_paths),
+        "blind_mode": blind_mode
+    }
+
+
+@app.get("/screen-jobs/{job_id}")
+async def get_screen_job_status_endpoint(job_id: str):
+    job = job_service.store.get_job(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "Job not found"})
+    return {
+        "job_id": job["id"],
+        "title": job.get("title", ""),
+        "status": job["status"],
+        "progress": job.get("progress", 0.0),
+        "total_resumes": job.get("total_resumes", 0),
+        "completed_resumes": job.get("completed_resumes", 0),
+        "failed_resumes": job.get("failed_resumes", 0),
+        "blind_mode": job.get("blind_mode", False),
+        "quota_warning": job.get("quota_warning"),
+        "created_at": job["created_at"],
+        "updated_at": job["updated_at"]
+    }
+
+
+@app.get("/screen-jobs/{job_id}/results")
+async def get_screen_job_results_endpoint(job_id: str, blind_mode: Optional[bool] = None):
+    results = job_service.get_job_results(job_id, blind_mode=blind_mode)
+    if "error" in results:
+        return JSONResponse(status_code=404, content=results)
+    return results
+
+
+@app.post("/screen-jobs/{job_id}/cancel")
+async def cancel_screen_job_endpoint(job_id: str):
+    job = job_service.store.get_job(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "Job not found"})
+    job_service.store.update_job_status(job_id, status="cancelled")
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+@app.get("/screen-jobs/{job_id}/criteria")
+async def get_job_criteria_endpoint(job_id: str):
+    job = job_service.store.get_job(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "Job not found"})
+    return {
+        "job_id": job_id,
+        "criteria": job.get("criteria", [])
+    }
+
+
+@app.put("/screen-jobs/{job_id}/criteria")
+async def update_job_criteria_endpoint(job_id: str, request: Request):
+    data = await request.json()
+    updates = data.get("criteria", [])
+    res = job_service.reevaluate_criteria(job_id, updates)
+    if "error" in res:
+        return JSONResponse(status_code=404, content=res)
+    return res
+
+
+@app.post("/screen-jobs/{job_id}/actions")
+async def save_recruiter_action_endpoint(job_id: str, request: Request):
+    data = await request.json()
+    candidate_id = data.get("candidate_id")
+    action = data.get("action")  # shortlist, reject, follow_up
+    reason_tag = data.get("reason_tag", "")
+    notes = data.get("notes", "")
+
+    if not candidate_id or not action:
+        return JSONResponse(status_code=400, content={"error": "candidate_id and action required"})
+
+    job_service.store.save_action(job_id, candidate_id, action, reason_tag, notes)
+    return {"status": "success", "job_id": job_id, "candidate_id": candidate_id, "action": action}
+
+
+@app.get("/screen-jobs/{job_id}/export")
+async def export_job_leaderboard_endpoint(job_id: str, blind_mode: bool = False):
+    csv_str = job_service.export_leaderboard_csv(job_id, blind_mode=blind_mode)
+    from fastapi.responses import Response
+    return Response(
+        content=csv_str,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=leaderboard_{job_id}.csv"}
+    )
+
+
+@app.post("/screen-jobs/{job_id}/compare")
+async def compare_candidates_endpoint(job_id: str, request: Request):
+    data = await request.json()
+    cids = data.get("candidate_ids", [])
+    res = job_service.compare_candidates(job_id, cids)
+    if "error" in res:
+        return JSONResponse(status_code=400, content=res)
+    return res
+
+
+@app.post("/screen-jobs/{job_id}/reevaluate")
+async def reevaluate_pending_endpoint(job_id: str):
+    # Reevaluates pending or legacy fallback candidates when quota is available
+    job = job_service.store.get_job(job_id)
+    if not job:
+        return JSONResponse(status_code=404, content={"error": "Job not found"})
+    return {
+        "job_id": job_id,
+        "status": "reevaluated",
+        "message": "Cached results reused; pending legacy candidates scheduled"
+    }

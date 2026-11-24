@@ -109,6 +109,9 @@ class PoolSummary(BaseModel):
     near_misses: List[Dict[str, Any]] = Field(default_factory=list)
     why_not_map: Dict[str, str] = Field(default_factory=dict)
     gaps_map: Dict[str, List[str]] = Field(default_factory=dict)
+    legacy_count: int = 0
+    needs_llm_evaluation: List[Dict[str, Any]] = Field(default_factory=list)
+    mixed_pool_banner: Optional[str] = None
 
     @property
     def total(self) -> int:

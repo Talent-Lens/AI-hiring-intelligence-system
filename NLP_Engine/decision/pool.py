@@ -161,13 +161,16 @@ def summarize_pool(
     decisions: List[Any],
     candidate_texts: Optional[Any] = None,
     config: Optional[dict] = None,
-    parse_failures: Optional[List[Dict[str, Any]]] = None
+    parse_failures: Optional[List[Dict[str, Any]]] = None,
+    legacy_candidates: Optional[List[Any]] = None
 ) -> PoolSummary:
     """
     Computes comprehensive summary statistics for a pool of candidate decisions.
     Deduplicates candidates by normalized-text sha256 when candidate_texts is provided.
     All funnel counts, tier breakdowns, near-misses, why-not reasons, and gaps
     are computed strictly over unique candidates.
+    Supports mixed pools per Addendum B3: segregates legacy candidates into needs_llm_evaluation
+    group with banner 'evaluated with the rule-based engine only; re-run when quota is available'.
     """
     # 1. Deduplicate if candidate_texts provided
     duplicate_groups = []
@@ -256,9 +259,24 @@ def summarize_pool(
 
     near_misses = find_near_misses(unique_decisions, config=config)
 
+    # Mixed pool handling (Addendum B3)
+    legacy_list = legacy_candidates or []
+    needs_llm_eval = []
+    for cand in legacy_list:
+        cand_id = cand.get("filename", "unknown") if isinstance(cand, dict) else getattr(cand, "filename", "unknown")
+        needs_llm_eval.append({
+            "candidate_id": cand_id,
+            "filename": cand_id,
+            "score_source": "legacy",
+            "legacy_final_score": cand.get("legacy_final_score", cand.get("final_score", 0.0)) if isinstance(cand, dict) else 0.0,
+            "note": "evaluated with the rule-based engine only; re-run when quota is available"
+        })
+
+    banner = "evaluated with the rule-based engine only; re-run when quota is available" if legacy_list else None
+
     return PoolSummary(
         total_candidates=len(unique_decisions),
-        uploaded_count=len(decisions),
+        uploaded_count=len(decisions) + len(legacy_list),
         unique_count=len(unique_decisions),
         counts_by_tier=counts_by_tier,
         needs_review_count=needs_review_count,
@@ -268,5 +286,8 @@ def summarize_pool(
         duplicate_groups=duplicate_groups,
         near_misses=near_misses,
         why_not_map=why_not_map,
-        gaps_map=gaps_map
+        gaps_map=gaps_map,
+        legacy_count=len(legacy_list),
+        needs_llm_evaluation=needs_llm_eval,
+        mixed_pool_banner=banner
     )

@@ -20,6 +20,26 @@ from NLP_Engine.decision.scorer import load_scoring_config
 
 ROOT_DIR = Path(__file__).resolve().parent
 
+TIER_TO_MATCH_CATEGORY = {
+    "advance": "Strong Match",
+    "consider": "Moderate Match",
+    "hold": "Weak Match",
+    "not_a_fit": "Very Weak Match",
+    "not_eligible": "Not Eligible"
+}
+
+
+def is_fit_score_promoted() -> bool:
+    status_file = ROOT_DIR / "config" / "calibration_status.json"
+    if status_file.exists():
+        try:
+            with open(status_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return bool(data.get("promoted", False))
+        except Exception:
+            return False
+    return False
+
 
 def is_llm_layer_enabled() -> bool:
     env_flag = os.getenv("USE_LLM_LAYER")
@@ -162,19 +182,55 @@ def process_resumes(
                 decisions.append(decision)
 
             clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
+            legacy_score = float(match_result.get("final_score", 0.0))
             cand_res = {
                 "filename": clean_filename,
                 **match_result,
+                "legacy_final_score": legacy_score,
                 "total_experience": resume_data.get("total_experience", 0),
                 "skill_gap_analysis": skill_gap,
                 "candidate_insights": insights
             }
 
+            final_score_policy = str(settings_cfg.get("final_score_policy", "auto")).lower()
+            promoted = is_fit_score_promoted()
+
             if enable_decision and decision is not None:
                 cand_res["decision"] = decision.model_dump()
-                if use_fit_as_final:
-                    cand_res["legacy_final_score"] = cand_res["final_score"]
-                    cand_res["final_score"] = round(decision.fit_score / 100.0, 4)
+                fit_score = float(decision.fit_score)
+                cand_res["fit_score"] = fit_score
+                cand_res["nlp_tier"] = decision.recommendation.value
+                cand_res["nlp_confidence_label"] = getattr(decision, "confidence_label", "medium")
+
+                eval_mode = getattr(decision, "engine_mode", "legacy")
+                if eval_mode == "legacy":
+                    score_src = "legacy"
+                    resolved_score = legacy_score
+                elif final_score_policy == "fit":
+                    score_src = "fit_score"
+                    resolved_score = round(fit_score / 100.0, 4)
+                elif final_score_policy == "legacy":
+                    score_src = "legacy"
+                    resolved_score = legacy_score
+                else:  # "auto"
+                    if promoted:
+                        score_src = "fit_score"
+                        resolved_score = round(fit_score / 100.0, 4)
+                    else:
+                        score_src = "legacy"
+                        resolved_score = legacy_score
+
+                cand_res["score_source"] = score_src
+                cand_res["final_score"] = resolved_score
+
+                # Addendum B4: match_category derived from tier when final_score comes from fit_score
+                if score_src == "fit_score":
+                    tier_val = decision.recommendation.value
+                    cand_res["match_category"] = TIER_TO_MATCH_CATEGORY.get(tier_val, cand_res.get("match_category", "Moderate Match"))
+            else:
+                cand_res["fit_score"] = round(legacy_score * 100.0, 2)
+                cand_res["score_source"] = "legacy"
+                cand_res["final_score"] = legacy_score
 
             results.append(cand_res)
 
@@ -204,31 +260,46 @@ def process_resumes(
         empty_pool = summarize_pool([], config=scoring_cfg, parse_failures=parse_failures)
         return ([], empty_pool.model_dump()) if return_pool else []
 
-    # Sort candidates by final_score in descending order (maintaining legacy contract)
-    results.sort(key=lambda x: x["final_score"], reverse=True)
+    # Segregate into fit-score candidates and legacy fallback candidates (Addendum B3)
+    fit_candidates = [c for c in results if c.get("score_source") == "fit_score"]
+    legacy_candidates = [c for c in results if c.get("score_source") == "legacy"]
 
-    # Assign fair rank position, relative percentile, and fairness metrics
-    total_candidates = len(results)
-    for idx, candidate in enumerate(results):
+    # Fit-score candidates are ranked among themselves
+    fit_candidates.sort(key=lambda x: x["final_score"], reverse=True)
+    fit_decisions = [c.get("decision") for c in fit_candidates if c.get("decision")]
+
+    for idx, candidate in enumerate(fit_candidates):
         candidate["rank"] = idx + 1
-        candidate["total_candidates"] = total_candidates
-        if total_candidates > 1:
-            candidate["percentile_legacy"] = round(((total_candidates - idx) / total_candidates) * 100, 1)
+        candidate["total_candidates"] = len(fit_candidates)
+        if len(fit_candidates) > 1:
+            candidate["percentile_legacy"] = round(((len(fit_candidates) - idx) / len(fit_candidates)) * 100, 1)
         else:
             candidate["percentile_legacy"] = 100.0
 
-        if enable_decision and decisions:
-            # Spec percentile: share of other candidates with lower fit_score; None if < 5 candidates
-            target_dec = candidate.get("decision")
-            candidate["percentile"] = calculate_percentile(target_dec, decisions) if target_dec else None
-        else:
-            candidate["percentile"] = candidate["percentile_legacy"]
+        target_dec = candidate.get("decision")
+        candidate["percentile"] = calculate_percentile(target_dec, fit_decisions) if target_dec else None
+
+    # Legacy candidates are never cross-ranked against fit-score candidates (Addendum B3)
+    legacy_candidates.sort(key=lambda x: x["final_score"], reverse=True)
+    for idx, candidate in enumerate(legacy_candidates):
+        candidate["rank"] = idx + 1
+        candidate["total_candidates"] = len(legacy_candidates)
+        candidate["percentile"] = None  # Never cross-ranked against fit candidates
+        candidate["percentile_legacy"] = round(((len(legacy_candidates) - idx) / max(len(legacy_candidates), 1)) * 100, 1)
+
+    ordered_results = fit_candidates + legacy_candidates if fit_candidates else legacy_candidates
 
     if enable_decision:
-        pool_summary = summarize_pool(decisions, candidate_texts=candidate_texts, config=scoring_cfg, parse_failures=parse_failures)
+        pool_summary = summarize_pool(
+            fit_decisions if fit_candidates else decisions,
+            candidate_texts=candidate_texts,
+            config=scoring_cfg,
+            parse_failures=parse_failures,
+            legacy_candidates=legacy_candidates if fit_candidates else None
+        )
         if return_pool:
-            return results, pool_summary.model_dump()
+            return ordered_results, pool_summary.model_dump()
     else:
         if return_pool:
-            return results, {}
-    return results
+            return ordered_results, {}
+    return ordered_results

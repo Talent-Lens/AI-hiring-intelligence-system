@@ -1209,13 +1209,140 @@ def run_section_i(log: DualLogger):
 
 
 # -----------------------------------------------------------------------------
+# SECTION J: ASYNC BULK JOBS & RE-RANKING SMOKE TEST
+# -----------------------------------------------------------------------------
+
+def run_section_j(log: DualLogger):
+    log.print("=" * 80)
+    log.print("SECTION J. ASYNC BULK JOBS & CRITERIA RE-RANKING")
+    log.print(">>> NLP_Engine.jobs.job_service.JobService lifecycle and re-ranking")
+    log.print("=" * 80)
+
+    import io
+    from unittest.mock import patch, MagicMock
+    from fastapi.testclient import TestClient
+    from Backend.main import app
+    from NLP_Engine.jobs.job_store import JobStore
+    from NLP_Engine.jobs.job_service import JobService
+
+    test_db = REPO_ROOT / "cache" / "verify_jobs.db"
+    if test_db.exists():
+        test_db.unlink()
+
+    store = JobStore(db_path=test_db)
+    service = JobService(store=store)
+
+    with patch("Backend.main.job_service", service):
+        client = TestClient(app)
+        jd_path = REPO_ROOT / "tests" / "fixtures" / "jds" / "backend_engineer.txt"
+        resume_path = REPO_ROOT / "tests" / "fixtures" / "resumes" / "synthetic_strong_backend.txt"
+
+        if not jd_path.exists() or not resume_path.exists():
+            log.print("Missing JD or resume fixture for Section J.")
+            return
+
+        jd_content = jd_path.read_text(encoding="utf-8")
+        resume_bytes = resume_path.read_bytes()
+
+        files = [("files", ("synthetic_strong_backend.txt", io.BytesIO(resume_bytes), "text/plain"))]
+        data = {"job_text": jd_content, "blind_mode": "false"}
+
+        submit_resp = client.post("/screen-jobs", data=data, files=files)
+        log.print(f"POST /screen-jobs -> status: {submit_resp.status_code}, response: {submit_resp.json()}")
+        job_id = submit_resp.json().get("job_id")
+
+        status_resp = client.get(f"/screen-jobs/{job_id}")
+        log.print(f"GET /screen-jobs/{job_id} -> status: {status_resp.status_code}, state: {status_resp.json().get('status')}")
+
+        # Criteria re-ranking test
+        mock_eval = MagicMock()
+        with patch("NLP_Engine.jobs.job_service.evaluate_candidate", mock_eval):
+            new_crit = [{"name": "Python", "importance": "must", "weight": 1.5}]
+            rerank_res = service.reevaluate_criteria(job_id, new_crit)
+            log.print(f"Criteria Re-evaluation: status={rerank_res.get('status')}, LLM eval calls={mock_eval.call_count}")
+
+        # Recruiter action & export test
+        act_resp = client.post(f"/screen-jobs/{job_id}/actions", json={
+            "candidate_id": "cand_001",
+            "action": "shortlist",
+            "reason_tag": "strong_technical_evidence",
+            "notes": "Verified backend depth."
+        })
+        log.print(f"POST /screen-jobs/{job_id}/actions -> status: {act_resp.status_code}, res: {act_resp.json()}")
+
+        export_resp = client.get(f"/screen-jobs/{job_id}/export")
+        log.print(f"GET /screen-jobs/{job_id}/export -> status: {export_resp.status_code}, lines={len(export_resp.text.splitlines())}")
+
+    if test_db.exists():
+        test_db.unlink()
+    log.print()
+
+
+# -----------------------------------------------------------------------------
+# SECTION K: BLIND-MODE PRIVACY LEAK SCAN
+# -----------------------------------------------------------------------------
+
+def run_section_k(log: DualLogger):
+    log.print("=" * 80)
+    log.print("SECTION K. BLIND-MODE PRIVACY LEAK SCAN")
+    log.print(">>> Verification of PII stripping in blind mode across API endpoints")
+    log.print("=" * 80)
+
+    import io
+    import json
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from Backend.main import app
+    from NLP_Engine.jobs.job_store import JobStore
+    from NLP_Engine.jobs.job_service import JobService
+
+    test_db = REPO_ROOT / "cache" / "verify_blind.db"
+    if test_db.exists():
+        test_db.unlink()
+
+    store = JobStore(db_path=test_db)
+    service = JobService(store=store)
+
+    with patch("Backend.main.job_service", service):
+        client = TestClient(app)
+        jd_content = "Software Engineer position with Python experience."
+        resume_text = "Johnathan Doe-Smith\nEmail: john.doe@example.com\nPhone: +1-555-123-4567\nExperience: Senior Engineer at Acme Corp"
+
+        files = [("files", ("John_Doe_Resume.txt", io.BytesIO(resume_text.encode("utf-8")), "text/plain"))]
+        data = {"job_text": jd_content, "blind_mode": "true"}
+
+        submit_resp = client.post("/screen-jobs", data=data, files=files)
+        job_id = submit_resp.json().get("job_id")
+
+        results_resp = client.get(f"/screen-jobs/{job_id}/results?blind_mode=true")
+        results_str = json.dumps(results_resp.json())
+
+        leaks = []
+        for forbidden in ["Johnathan", "Doe-Smith", "john.doe@example.com", "555-123-4567", "John_Doe_Resume"]:
+            if forbidden in results_str:
+                leaks.append(forbidden)
+
+        if leaks:
+            log.print(f"FAILED: Blind mode leaked sensitive tokens: {leaks}")
+        else:
+            log.print("PASSED: Zero PII leaks detected in blind-mode results.")
+            cands = results_resp.json().get("candidates", [])
+            if cands:
+                log.print(f"Display Name Scrubbed To: {cands[0].get('display_name')}")
+
+    if test_db.exists():
+        test_db.unlink()
+    log.print()
+
+
+# -----------------------------------------------------------------------------
 # MAIN RUNNER
 # -----------------------------------------------------------------------------
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="HireVision Comprehensive Verification Suite")
-    parser.add_argument("--sections", default="A,B,C,D,E,F,G,H,I", help="Comma-separated list of sections to run (e.g. A,B,C,D,E,F,G,H,I)")
+    parser.add_argument("--sections", default="A,B,C,D,E,F,G,H,I,J,K", help="Comma-separated list of sections to run (e.g. A,B,C,D,E,F,G,H,I,J,K)")
     parser.add_argument("--skip-clone", action="store_true", help="Skip clean-clone git test run in Section G")
     args = parser.parse_args()
 
@@ -1252,6 +1379,10 @@ def main():
             run_section_h(log)
         if "I" in active_sections:
             run_section_i(log)
+        if "J" in active_sections:
+            run_section_j(log)
+        if "K" in active_sections:
+            run_section_k(log)
     except Exception as e:
         log.print(f"FATAL ERROR during verification execution: {e}")
         log.print(traceback.format_exc())
