@@ -1,0 +1,7 @@
+Software Engineering Intern
+Duration: 6 months
+Requirements:
+- Pursuing a degree in Computer Science or related STEM field
+- Hands-on experience with Python and Git through university coursework or personal projects
+- Understanding of data structures, algorithms, and relational databases (SQL)
+- Eager to learn modern web frameworks such as FastAPI or Flask

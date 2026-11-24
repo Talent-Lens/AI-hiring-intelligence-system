@@ -1,0 +1,13 @@
+id,jd_id,label,fit_score,coverage,depth_quality,level_fit,legacy_signal,notes
+synth_01,backend_senior,hire,88.5,0.92,0.85,0.88,0.78,Strong senior backend engineer with deep Python and Kubernetes
+synth_02,backend_senior,hire,81.0,0.85,0.80,0.82,0.72,Strong backend engineer with solid distributed systems experience
+synth_03,backend_senior,maybe,62.5,0.70,0.60,0.65,0.52,Transferable experience from Ruby/Rails migrating to Python
+synth_04,backend_senior,no,24.0,0.20,0.15,0.30,0.35,Weak match lacking core backend stack and modern frameworks
+synth_05,backend_senior,no,28.5,0.40,0.05,0.30,0.42,Keyword stuffed resume with high keyword count but zero depth
+synth_06,generic_sparse,hire,77.0,0.80,0.75,0.80,0.70,Solid entry level engineer with good fundamentals
+synth_07,generic_sparse,maybe,58.0,0.60,0.55,0.65,0.50,Bootcamp graduate with relevant web projects
+synth_08,generic_sparse,no,31.0,0.30,0.20,0.40,0.38,Unrelated background with no technical evidence
+synth_09,intern_sde,hire,84.0,0.88,0.80,0.90,0.75,High performing CS student with open source Python contributions
+synth_10,intern_sde,maybe,64.0,0.68,0.60,0.70,0.55,Second year student with academic course projects in Python
+synth_11,intern_sde,no,33.0,0.35,0.20,0.45,0.35,Non technical major with only basic spreadsheet skills
+synth_12,intern_sde,no,22.0,0.20,0.10,0.30,0.30,Incomplete submission lacking required degree program

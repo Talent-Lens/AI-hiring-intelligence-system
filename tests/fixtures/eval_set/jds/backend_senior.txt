@@ -1,0 +1,6 @@
+Senior Backend Software Engineer
+Requirements:
+- 5+ years of experience in Python, FastAPI, and Django
+- Deep expertise in PostgreSQL database tuning, Redis caching, and RabbitMQ
+- Experience designing distributed microservices architectures and Docker/Kubernetes container orchestration
+- Solid CI/CD automation and test-driven development practices
