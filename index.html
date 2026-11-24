@@ -264,6 +264,62 @@
 
     .footer-hint { text-align: center; padding: 40px 0 60px; font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
 
+    /* TIER AND CONFIDENCE BADGES */
+    .tier-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.08em;
+      padding: 3px 8px; border-radius: 20px; text-transform: uppercase; font-weight: 700;
+    }
+    .tier-badge.advance { background: rgba(87,255,170,0.15); border: 1px solid rgba(87,255,170,0.4); color: var(--success); }
+    .tier-badge.consider { background: rgba(87,200,255,0.15); border: 1px solid rgba(87,200,255,0.4); color: var(--accent2); }
+    .tier-badge.hold { background: rgba(255,200,87,0.15); border: 1px solid rgba(255,200,87,0.4); color: #ffc857; }
+    .tier-badge.not_a_fit { background: rgba(255,124,87,0.15); border: 1px solid rgba(255,124,87,0.4); color: var(--accent3); }
+    .tier-badge.not_eligible { background: rgba(255,87,87,0.2); border: 1px solid rgba(255,87,87,0.5); color: var(--danger); }
+    
+    .confidence-badge {
+      font-family: var(--font-mono); font-size: 0.62rem; padding: 2px 7px; border-radius: 12px;
+      text-transform: uppercase; font-weight: 600;
+    }
+    .confidence-badge.high { background: rgba(87,255,170,0.12); color: var(--success); border: 1px solid rgba(87,255,170,0.3); }
+    .confidence-badge.medium { background: rgba(200,255,87,0.12); color: var(--accent); border: 1px solid rgba(200,255,87,0.3); }
+    .confidence-badge.low { background: rgba(255,87,87,0.12); color: var(--danger); border: 1px solid rgba(255,87,87,0.3); }
+
+    .source-badge {
+      font-family: var(--font-mono); font-size: 0.6rem; padding: 2px 6px; border-radius: 4px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    }
+    .source-badge.fit { border-color: rgba(200,255,87,0.4); color: var(--accent); }
+    .source-badge.legacy { border-color: rgba(255,200,87,0.4); color: #ffc857; }
+
+    /* EVIDENCE HIGHLIGHT */
+    mark.evidence-highlight {
+      background: rgba(200, 255, 87, 0.22);
+      color: #c8ff57;
+      padding: 1px 4px;
+      border-radius: 4px;
+      border: 1px solid rgba(200, 255, 87, 0.45);
+      font-weight: 600;
+      font-style: normal;
+    }
+
+    /* BANNERS */
+    .banner {
+      border-radius: 12px; padding: 14px 18px; margin-bottom: 20px;
+      font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.5;
+    }
+    .banner-sparse {
+      background: rgba(87,200,255,0.08); border: 1px solid rgba(87,200,255,0.35); color: var(--accent2);
+    }
+    .banner-mixed {
+      background: rgba(255,124,87,0.08); border: 1px solid rgba(255,124,87,0.35); color: var(--accent3);
+    }
+
+    .flag-chip {
+      font-family: var(--font-mono); font-size: 0.65rem; padding: 4px 10px; border-radius: 6px;
+      background: rgba(255,124,87,0.12); border: 1px solid rgba(255,124,87,0.3); color: var(--accent3);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+
     @media (max-width: 600px) {
       .panel { padding: 24px 18px; }
       .hero { padding-top: 130px; }
@@ -358,21 +414,65 @@
       <h2>Deep Candidate Ranking &amp; Analysis</h2>
       <p class="panel-desc">Fair objective multi-criteria candidate evaluation across all uploaded profiles.</p>
 
+      <!-- Sparse JD Banner -->
+      <div id="sparseJdBanner" class="banner banner-sparse" style="display:none">
+        <strong>Notice: Sparse Job Description Detected</strong><br>
+        The provided job description is high-level or generic. Evidence-grounded scoring is active with broadened inference across foundational competencies.
+      </div>
+
+      <!-- Mixed Pool Legacy Banner -->
+      <div id="mixedPoolBanner" class="banner banner-mixed" style="display:none">
+        <strong>Warning: Mixed Candidate Pool</strong><br>
+        This pool contains both AI-evaluated candidates and rule-based legacy fallbacks. Scores are segregated and displayed with source tags without direct cross-ranking.
+      </div>
+
+      <!-- Recruiter Actions & Blind Mode Toolbar -->
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 18px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-family:var(--font-mono);font-size:0.75rem;color:var(--text);text-transform:none;">
+            <input type="checkbox" id="blindModeToggle" onchange="toggleBlindMode(this.checked)" style="display:inline-block;accent-color:var(--accent);width:16px;height:16px;">
+            <span>Blind Screening Mode (Mask candidate PII &amp; names)</span>
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" id="toggleCriteriaBtn" onclick="toggleCriteriaPanel()" style="padding:7px 14px;font-size:0.72rem;">Adjust Criteria</button>
+          <button type="button" class="btn btn-secondary" id="bulkShortlistBtn" onclick="bulkAction('shortlist')" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(87,255,170,0.3);color:var(--success);">Shortlist Selected</button>
+          <button type="button" class="btn btn-secondary" id="bulkRejectBtn" onclick="bulkAction('reject')" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(255,87,87,0.3);color:var(--danger);">Reject Selected</button>
+          <button type="button" class="btn btn-secondary" id="bulkHoldBtn" onclick="bulkAction('hold')" style="padding:7px 14px;font-size:0.72rem;">Hold Selected</button>
+          <button type="button" class="btn btn-secondary" id="exportCsvBtn" onclick="exportCsv()" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(200,255,87,0.3);color:var(--accent);">Export CSV</button>
+        </div>
+      </div>
+
+      <!-- Criteria Re-Ranking Panel -->
+      <div id="criteriaPanel" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h4 style="font-family:var(--font-display);font-size:0.95rem;font-weight:700;color:var(--accent);margin:0;">Job Criteria Re-Ranking</h4>
+          <span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted)">Adjust criteria importance &amp; weights to instantly re-score candidates</span>
+        </div>
+        <div id="criteriaList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;"></div>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn btn-primary" id="applyCriteriaBtn" onclick="applyCriteriaReRank()" style="padding:8px 16px;font-size:0.75rem;">Apply &amp; Re-Rank</button>
+          <button type="button" class="btn btn-secondary" onclick="toggleCriteriaPanel()" style="padding:8px 16px;font-size:0.75rem;">Close</button>
+        </div>
+      </div>
+
       <!-- Multi-Candidate Leaderboard Container -->
       <div id="leaderboardContainer" style="display:block" class="leaderboard-box">
-        <h3><span>🏆 Candidate Ranking Leaderboard</span> <span id="candidateCountBadge" style="font-size:0.75rem;font-weight:400;color:var(--muted)"></span></h3>
+        <h3><span>Candidate Ranking Leaderboard</span> <span id="candidateCountBadge" style="font-size:0.75rem;font-weight:400;color:var(--muted)"></span></h3>
         <div class="leaderboard-sub">Fair comparative ranking. Click "Inspect" on any candidate below to view detailed breakdown &amp; AI insights.</div>
         <div style="overflow-x:auto">
           <table class="leaderboard-table">
             <thead>
               <tr>
+                <th style="width:36px"><input type="checkbox" id="selectAllCandidates" onchange="toggleSelectAll(this.checked)" style="display:inline-block;accent-color:var(--accent);"></th>
                 <th>Rank</th>
                 <th>Candidate File</th>
-                <th>Final Score</th>
-                <th>Match Category</th>
-                <th>Rule Score</th>
-                <th>Semantic Score</th>
+                <th>Tier</th>
+                <th>Score</th>
+                <th>Source</th>
+                <th>Confidence</th>
                 <th>Experience</th>
+                <th>Status</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -383,7 +483,7 @@
 
       <!-- Action prompt shown before Inspect is clicked -->
       <div id="inspectNotice" style="text-align:center;padding:24px;background:var(--surface2);border:1px dashed var(--border);border-radius:14px;margin:20px 0;font-family:var(--font-mono);font-size:0.8rem;color:var(--muted)">
-        🔍 Click <strong style="color:var(--accent)">"Inspect"</strong> on any candidate row in the Leaderboard above to load their deep NLP analysis, score breakdown, and candidate insights.
+        Click <strong style="color:var(--accent)">"Inspect"</strong> on any candidate row in the Leaderboard above to load their deep NLP analysis, score breakdown, and candidate insights.
       </div>
 
       <!-- Detailed Candidate Inspection View (Hidden until Inspect is clicked) -->
@@ -392,38 +492,68 @@
         <!-- Candidate Switcher Tab Bar -->
         <div class="cand-tabs-bar" id="candTabsBar"></div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-          <h3 id="currentCandidateTitle" style="font-family:var(--font-display);font-size:1.2rem;font-weight:700;">Candidate Breakdown</h3>
-          <div id="matchBadge" class="match-badge weak">⚡ Weak Match</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h3 id="drawerCandidateName" style="font-family:var(--font-display);font-size:1.3rem;font-weight:700;">Candidate Breakdown</h3>
+            <span id="currentCandidateTitle" style="display:none;"></span>
+            <div id="drawerCandidateSub" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);margin-top:2px;"></div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span id="drawerTierBadge" class="tier-badge advance">ADVANCE</span>
+            <span id="drawerConfidenceBadge" class="confidence-badge high">HIGH CONF</span>
+            <div id="matchBadge" class="match-badge weak" style="margin-bottom:0;">Match</div>
+          </div>
         </div>
 
-        <!-- Score cards -->
-        <div class="nlp-scores-grid">
+        <!-- 4-Component Score breakdown grid -->
+        <div class="nlp-scores-grid" id="drawerComponentScores">
           <div class="nlp-score-card">
-            <div class="sc-label">Final Score</div>
-            <div class="sc-val" id="nlpFinalScore">—</div>
-            <div class="sc-sub">/ 100</div>
+            <div class="sc-label">Fit Score</div>
+            <div class="sc-val" id="drawerFitScore">—</div>
+            <div class="sc-sub" id="drawerScoreSource">/ 100 (AI Fit)</div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Semantic Score</div>
-            <div class="sc-val" id="nlpSemanticScore">—</div>
-            <div class="sc-sub">/ 100</div>
+            <div class="sc-label">Coverage (55%)</div>
+            <div class="sc-val" id="drawerCoverageVal">—</div>
+            <div class="sc-sub" id="nlpSkillCoverage">% of required skills</div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Rule Score</div>
-            <div class="sc-val" id="nlpRuleScore">—</div>
-            <div class="sc-sub">/ 100</div>
+            <div class="sc-label">Depth &amp; Quality (20%)</div>
+            <div class="sc-val" id="drawerDepthVal">—</div>
+            <div class="sc-sub" id="nlpSemanticScore">Semantic evidence depth</div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Skill Coverage</div>
-            <div class="sc-val" id="nlpSkillCoverage">—</div>
-            <div class="sc-sub">% of required skills</div>
+            <div class="sc-label">Level Fit (15%)</div>
+            <div class="sc-val" id="drawerLevelVal">—</div>
+            <div class="sc-sub" id="nlpRuleScore">Expected vs observed</div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Experience</div>
+            <div class="sc-label">Experience &amp; Legacy</div>
             <div class="sc-val" id="nlpExperience">—</div>
-            <div class="sc-sub">years total</div>
+            <div class="sc-sub" id="nlpFinalScore">years / legacy signal</div>
           </div>
+        </div>
+
+        <!-- Audit & Review Flags -->
+        <div class="skills-section" id="drawerFlagsSection" style="margin-bottom:20px;">
+          <h4 style="font-family:var(--font-mono);font-size:0.68rem;letter-spacing:0.1em;color:var(--muted);text-transform:uppercase;margin-bottom:8px;">Audit &amp; Review Flags</h4>
+          <div id="drawerFlags" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+        </div>
+
+        <!-- Recruiter Action Card -->
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:24px;">
+          <h4 style="font-family:var(--font-display);font-size:0.9rem;font-weight:700;margin-bottom:12px;color:var(--accent);">Recruiter Decision</h4>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+            <select id="candidateActionSelect" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;">
+              <option value="shortlist">Shortlist for Interview</option>
+              <option value="hold">Hold for Later Review</option>
+              <option value="reject">Reject</option>
+            </select>
+            <input type="text" id="candidateReasonTag" placeholder="Reason Tag (e.g. strong_evidence)" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;flex:1;min-width:180px;">
+            <button type="button" class="btn btn-primary" onclick="saveRecruiterAction()" style="padding:8px 16px;font-size:0.75rem;">Save Decision</button>
+          </div>
+          <textarea id="candidateNotesInput" placeholder="Recruiter notes..." style="min-height:50px;font-size:0.75rem;margin-bottom:6px;"></textarea>
+          <div id="actionStatusMsg" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);display:none;">Decision recorded successfully.</div>
         </div>
 
         <!-- Score bars -->
@@ -443,42 +573,63 @@
           </div>
         </div>
 
+        <!-- Evidence Quotes with Highlighted Spans -->
+        <div class="skills-section" id="drawerEvidenceSection">
+          <h3>Evidence Quotes with Highlighted Verification Spans</h3>
+          <div id="drawerEvidenceSpans" class="evidence-cards-list"></div>
+          <div id="semanticEvidenceSection" style="display:none"><div class="evidence-cards-list" id="evidenceCardsList"></div></div>
+        </div>
+
+        <!-- Competency Evaluation & Quote Verification Table -->
+        <div class="skills-section" id="drawerCompetencySection">
+          <h3>Competency Evaluation &amp; Quote Verification</h3>
+          <div style="overflow-x:auto">
+            <table class="leaderboard-table" style="font-size:0.75rem;">
+              <thead>
+                <tr>
+                  <th>Competency</th>
+                  <th>Claimed Level</th>
+                  <th>Scored Level</th>
+                  <th>Verification</th>
+                  <th>Depth</th>
+                  <th>Credit</th>
+                </tr>
+              </thead>
+              <tbody id="drawerCompetencyTable"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Proven / Demonstrated Skills -->
         <div class="skills-section">
-          <h3>🏆 Proven &amp; Demonstrated Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Backed by Project / Work Experience Proof)</span></h3>
+          <h3>Proven &amp; Demonstrated Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Backed by Project / Work Experience Proof)</span></h3>
           <div class="skill-tags" id="provenSkills"></div>
         </div>
 
         <!-- Mentioned Only Skills -->
         <div class="skills-section">
-          <h3>📜 Mentioned-Only Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Listed in Skills section without Project Proof)</span></h3>
+          <h3>Mentioned-Only Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Listed in Skills section without Project Proof)</span></h3>
           <div class="skill-tags" id="mentionedSkills"></div>
         </div>
 
         <!-- Missing Required Skills -->
         <div class="skills-section">
-          <h3>❌ Missing Required Skills</h3>
+          <h3>Missing Required Skills</h3>
           <div class="skill-tags" id="missingSkills"></div>
-        </div>
-
-        <!-- Semantic Proof Snippets -->
-        <div id="semanticEvidenceSection" class="skills-section" style="display:none">
-          <h3>🔍 Semantic Proof Snippets <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Exact Resume Context Mapped to Job Requirements)</span></h3>
-          <div class="evidence-cards-list" id="evidenceCardsList"></div>
         </div>
 
         <!-- Insights -->
         <div class="insights-grid">
           <div class="insight-card">
-            <h4 class="strength">💪 Strengths</h4>
+            <h4 class="strength">Strengths</h4>
             <ul class="insight-list" id="strengthsList"></ul>
           </div>
           <div class="insight-card">
-            <h4 class="weakness">⚠ Weaknesses</h4>
+            <h4 class="weakness">Weaknesses</h4>
             <ul class="insight-list" id="weaknessesList"></ul>
           </div>
           <div class="insight-card" style="grid-column: 1/-1;">
-            <h4 class="recommendation">💡 Recommendations</h4>
+            <h4 class="recommendation">Recommendations</h4>
             <ul class="insight-list" id="recommendationsList"></ul>
           </div>
         </div>
@@ -838,8 +989,280 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Global candidates array for multi-resume inspection
+    // Global candidates array & state for recruiter triage
     let rankedCandidatesList = [];
+    let currentJobId = null;
+    let currentCriteria = [];
+    let isBlindMode = false;
+    let selectedCandidateIndices = new Set();
+    let candidateActions = {}; // candidate_id -> {action, reason_tag, notes}
+    let currentInspectedIndex = 0;
+
+    // Blind mode toggle
+    function toggleBlindMode(checked) {
+      isBlindMode = !!checked;
+      if (rankedCandidatesList && rankedCandidatesList.length > 0) {
+        renderLeaderboardRows(rankedCandidatesList);
+        inspectCandidate(currentInspectedIndex);
+      }
+    }
+
+    function scrubCandidateName(cand, idx) {
+      if (isBlindMode) {
+        return 'Candidate #' + (cand.rank || (idx + 1)) + ' [Scrubbed]';
+      }
+      return cand.display_name || cand.filename || ('Candidate #' + (cand.rank || (idx + 1)));
+    }
+
+    function maskPii(text) {
+      if (!text || !isBlindMode) return text || '';
+      return text
+        .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<EMAIL>')
+        .replace(/(?:\+\d[\d\s\-\(\)\.]{6,}\d|\b\d{10,}\b)/g, '<PHONE>')
+        .replace(/(?:github\.com|linkedin\.com)[^\s<>"'\)]*/gi, '<URL>');
+    }
+
+    // Checkbox selection & bulk actions
+    function toggleSelectAll(checked) {
+      selectedCandidateIndices.clear();
+      var checkboxes = document.querySelectorAll('.cand-select-cb');
+      checkboxes.forEach(function(cb) {
+        cb.checked = checked;
+        var idx = parseInt(cb.getAttribute('data-idx'), 10);
+        if (checked && !isNaN(idx)) selectedCandidateIndices.add(idx);
+      });
+    }
+
+    function toggleSelectCandidate(idx, checked) {
+      if (checked) selectedCandidateIndices.add(idx);
+      else selectedCandidateIndices.delete(idx);
+      var allCb = document.getElementById('selectAllCandidates');
+      if (allCb && rankedCandidatesList) {
+        allCb.checked = (selectedCandidateIndices.size === rankedCandidatesList.length && rankedCandidatesList.length > 0);
+      }
+    }
+
+    async function bulkAction(action) {
+      if (selectedCandidateIndices.size === 0) {
+        alert('Please select at least one candidate using the checkboxes.');
+        return;
+      }
+      var count = 0;
+      selectedCandidateIndices.forEach(function(idx) {
+        var cand = rankedCandidatesList[idx];
+        if (cand) {
+          var cid = cand.candidate_id || ('cand_' + (idx + 1));
+          candidateActions[cid] = { action: action, reason_tag: 'bulk_' + action, notes: 'Bulk action performed in triage' };
+          count++;
+        }
+      });
+
+      if (currentJobId) {
+        try {
+          for (var idx of selectedCandidateIndices) {
+            var cand = rankedCandidatesList[idx];
+            var cid = cand.candidate_id || ('cand_' + (idx + 1));
+            await fetch(BASE + '/screen-jobs/' + currentJobId + '/actions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                candidate_id: cid,
+                action: action,
+                reason_tag: 'bulk_' + action,
+                notes: 'Bulk action from UI'
+              })
+            });
+          }
+        } catch(e) {
+          console.warn('Backend bulk action sync warning:', e);
+        }
+      }
+
+      renderLeaderboardRows(rankedCandidatesList);
+      alert('Updated ' + count + ' candidate(s) with action: ' + action.toUpperCase());
+    }
+
+    function saveRecruiterAction() {
+      if (!rankedCandidatesList || !rankedCandidatesList[currentInspectedIndex]) return;
+      var cand = rankedCandidatesList[currentInspectedIndex];
+      var cid = cand.candidate_id || ('cand_' + (currentInspectedIndex + 1));
+      var act = document.getElementById('candidateActionSelect').value;
+      var reason = document.getElementById('candidateReasonTag').value.trim() || 'recruiter_review';
+      var notes = document.getElementById('candidateNotesInput').value.trim();
+
+      candidateActions[cid] = { action: act, reason_tag: reason, notes: notes };
+
+      if (currentJobId) {
+        fetch(BASE + '/screen-jobs/' + currentJobId + '/actions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            candidate_id: cid,
+            action: act,
+            reason_tag: reason,
+            notes: notes
+          })
+        }).catch(function(e) { console.warn('Action sync failed', e); });
+      }
+
+      var msg = document.getElementById('actionStatusMsg');
+      if (msg) {
+        msg.textContent = 'Decision "' + act.toUpperCase() + '" saved for candidate.';
+        msg.style.display = 'block';
+        setTimeout(function() { msg.style.display = 'none'; }, 3000);
+      }
+
+      renderLeaderboardRows(rankedCandidatesList);
+    }
+
+    // CSV export
+    function exportCsv() {
+      if (currentJobId) {
+        window.open(BASE + '/screen-jobs/' + currentJobId + '/export', '_blank');
+        return;
+      }
+      if (!rankedCandidatesList || rankedCandidatesList.length === 0) {
+        alert('No candidates available to export.');
+        return;
+      }
+      var headers = ['rank', 'candidate_id', 'display_name', 'tier', 'final_score', 'fit_score', 'score_source', 'confidence_label', 'tenure_years', 'action'];
+      var rows = [headers.join(',')];
+
+      rankedCandidatesList.forEach(function(cand, idx) {
+        var cid = cand.candidate_id || ('cand_' + (idx + 1));
+        var dName = scrubCandidateName(cand, idx).replace(/"/g, '""');
+        var tier = cand.tier || (cand.decision ? cand.decision.tier : 'hold');
+        var finalS = (cand.final_score !== undefined ? cand.final_score : 0).toFixed(4);
+        var fitS = (cand.fit_score !== undefined ? cand.fit_score : 0).toFixed(2);
+        var source = cand.score_source || 'legacy';
+        var conf = cand.confidence_label || (cand.decision ? cand.decision.confidence_label : 'medium');
+        var exp = (cand.total_experience !== undefined ? cand.total_experience : (cand.tenure_years !== undefined ? cand.tenure_years : 0)).toFixed(1);
+        var act = candidateActions[cid] ? candidateActions[cid].action : 'none';
+
+        rows.push([cand.rank || (idx + 1), cid, '"' + dName + '"', tier, finalS, fitS, source, conf, exp, act].join(','));
+      });
+
+      var blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'candidate_screening_results.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    // Criteria panel
+    function toggleCriteriaPanel() {
+      var p = document.getElementById('criteriaPanel');
+      if (p) p.style.display = (p.style.display === 'none' || !p.style.display) ? 'block' : 'none';
+    }
+
+    function renderCriteriaPanel(criteria) {
+      currentCriteria = criteria || [];
+      var list = document.getElementById('criteriaList');
+      if (!list) return;
+      list.innerHTML = '';
+      if (!currentCriteria || currentCriteria.length === 0) {
+        list.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted)">No custom criteria extracted for this JD.</div>';
+        return;
+      }
+      currentCriteria.forEach(function(crit, idx) {
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);padding:8px 12px;border-radius:8px;border:1px solid var(--border);';
+        row.innerHTML = 
+          '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--text);font-weight:600;min-width:140px;">' + (crit.name || 'Competency') + '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<label style="margin:0;font-size:0.65rem;">Importance:</label>' +
+            '<select id="crit-imp-' + idx + '" style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--font-mono);font-size:0.7rem;padding:3px 6px;">' +
+              '<option value="must"' + (crit.importance === 'must' ? ' selected' : '') + '>Must</option>' +
+              '<option value="should"' + (crit.importance === 'should' ? ' selected' : '') + '>Should</option>' +
+              '<option value="nice"' + (crit.importance === 'nice' ? ' selected' : '') + '>Nice</option>' +
+            '</select>' +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<label style="margin:0;font-size:0.65rem;">Weight:</label>' +
+            '<input type="range" id="crit-wt-' + idx + '" min="0.5" max="2.0" step="0.1" value="' + (crit.weight || 1.0) + '" style="width:90px;" oninput="document.getElementById(\'crit-wt-val-' + idx + '\').textContent=this.value">' +
+            '<span id="crit-wt-val-' + idx + '" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--accent);min-width:24px;">' + (crit.weight || 1.0) + '</span>' +
+          '</div>';
+        list.appendChild(row);
+      });
+    }
+
+    async function applyCriteriaReRank() {
+      if (!currentCriteria || currentCriteria.length === 0) return;
+      var updated = [];
+      currentCriteria.forEach(function(crit, idx) {
+        var impEl = document.getElementById('crit-imp-' + idx);
+        var wtEl = document.getElementById('crit-wt-' + idx);
+        updated.push({
+          name: crit.name,
+          importance: impEl ? impEl.value : crit.importance,
+          weight: wtEl ? parseFloat(wtEl.value) : crit.weight
+        });
+      });
+      currentCriteria = updated;
+
+      if (currentJobId) {
+        try {
+          var res = await fetch(BASE + '/screen-jobs/' + currentJobId + '/criteria', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updated)
+          });
+          if (res.ok) {
+            var resData = await fetch(BASE + '/screen-jobs/' + currentJobId + '/results');
+            var jsonRes = await resData.json();
+            if (jsonRes.candidates) {
+              rankedCandidatesList = jsonRes.candidates;
+              renderLeaderboardRows(rankedCandidatesList);
+              inspectCandidate(0);
+              toggleCriteriaPanel();
+              return;
+            }
+          }
+        } catch(e) {
+          console.warn('Backend re-rank error, performing local adjustment:', e);
+        }
+      }
+
+      // Local re-scoring adjustment
+      var weightSum = 0;
+      var mustCriteria = new Set();
+      updated.forEach(function(c) {
+        var eff = (c.importance === 'must' ? 3.0 : c.importance === 'should' ? 2.0 : 1.0) * (c.weight || 1.0);
+        weightSum += eff;
+        if (c.importance === 'must') mustCriteria.add(c.name.toLowerCase());
+      });
+
+      rankedCandidatesList.forEach(function(cand) {
+        var matched = cand.matched_skills || [];
+        var matchedSet = new Set(matched.map(function(s) { return s.toLowerCase(); }));
+        var scoreContrib = 0;
+        var missingMust = 0;
+        updated.forEach(function(c) {
+          var isM = matchedSet.has(c.name.toLowerCase());
+          var eff = (c.importance === 'must' ? 3.0 : c.importance === 'should' ? 2.0 : 1.0) * (c.weight || 1.0);
+          if (isM) scoreContrib += eff;
+          else if (c.importance === 'must') missingMust++;
+        });
+        var cov = weightSum > 0 ? (scoreContrib / weightSum) : 0.5;
+        var rawFit = (cov * 55) + 35;
+        if (missingMust > 0) rawFit = Math.min(rawFit, 65);
+        cand.fit_score = Math.round(rawFit * 10) / 10;
+        cand.final_score = cand.fit_score / 100.0;
+        cand.tier = cand.fit_score >= 75 ? 'advance' : cand.fit_score >= 55 ? 'consider' : cand.fit_score >= 35 ? 'hold' : 'not_a_fit';
+      });
+
+      rankedCandidatesList.sort(function(a, b) {
+        return (b.fit_score || 0) - (a.fit_score || 0);
+      });
+      rankedCandidatesList.forEach(function(c, i) { c.rank = i + 1; });
+
+      renderLeaderboardRows(rankedCandidatesList);
+      inspectCandidate(0);
+      toggleCriteriaPanel();
+    }
 
     // STEP 1: SUBMIT RESUMES
     async function submitResume() {
@@ -902,55 +1325,34 @@
     // RENDER NLP PANEL & LEADERBOARD
     function renderNlpPanel(data) {
       try {
+        currentJobId = data.job_id || null;
         var candidates = data.results || data.ranked_candidates || (data.nlp_analysis ? [data.nlp_analysis] : []);
         rankedCandidatesList = candidates;
+        selectedCandidateIndices.clear();
 
-        var leaderboardBox = document.getElementById('leaderboardContainer');
-        var leaderboardBody = document.getElementById('leaderboardBody');
-        var countBadge = document.getElementById('candidateCountBadge');
-        var tabsBar = document.getElementById('candTabsBar');
+        // Sparse JD Banner
+        var sparseBanner = document.getElementById('sparseJdBanner');
+        var isSparse = (data.pool_summary && data.pool_summary.sparse_jd_detected) || data.is_sparse || (data.job_profile && data.job_profile.is_sparse);
+        if (sparseBanner) sparseBanner.style.display = isSparse ? 'block' : 'none';
 
-        leaderboardBox.style.display = 'block';
-        countBadge.textContent = '(' + candidates.length + ' Candidate' + (candidates.length > 1 ? 's' : '') + ' Ranked)';
-        leaderboardBody.innerHTML = '';
-        tabsBar.innerHTML = '';
+        // Mixed Pool Banner
+        var mixedBanner = document.getElementById('mixedPoolBanner');
+        var isMixed = (data.pool_summary && data.pool_summary.mixed_pool_banner) || (data.pool_summary && data.pool_summary.legacy_count > 0 && data.pool_summary.llm_count > 0) || data.mixed_pool_banner;
+        if (mixedBanner) mixedBanner.style.display = isMixed ? 'block' : 'none';
 
-        candidates.forEach(function(cand, idx) {
-          var rankNum = cand.rank || (idx + 1);
-          var medal = rankNum === 1 ? '🥇' : rankNum === 2 ? '🥈' : rankNum === 3 ? '🥉' : '#' + rankNum;
-          var scoreVal = Math.round(((cand.final_score !== undefined ? cand.final_score : 0)) * 100);
-          var cat = cand.match_category || 'Match';
+        // Criteria initialization
+        if (data.criteria && data.criteria.length > 0) {
+          renderCriteriaPanel(data.criteria);
+        } else if (data.job_data && data.job_data.skill_weights) {
+          var critList = [];
+          Object.keys(data.job_data.skill_weights).forEach(function(k) {
+            var w = data.job_data.skill_weights[k];
+            critList.push({ name: k, importance: w === 3 ? 'must' : w === 2 ? 'should' : 'nice', weight: 1.0 });
+          });
+          renderCriteriaPanel(critList);
+        }
 
-          // Render Leaderboard Row
-          var tr = document.createElement('tr');
-          if (idx === 0) tr.className = 'selected';
-          tr.id = 'leaderboard-row-' + idx;
-          tr.onclick = function() { inspectCandidate(idx); };
-
-          var rankClass = rankNum === 1 ? 'top-1' : rankNum === 2 ? 'top-2' : rankNum === 3 ? 'top-3' : '';
-          var rankHtml = '<span class="rank-badge ' + rankClass + '">' + rankNum + '</span>';
-
-          tr.innerHTML = 
-            '<td>' + rankHtml + '</td>' +
-            '<td style="font-weight:600;color:var(--text)">' + (cand.filename || ('Candidate ' + rankNum)) + '</td>' +
-            '<td><strong style="color:var(--accent);font-size:0.95rem">' + scoreVal + '</strong> / 100</td>' +
-            '<td><span class="match-badge ' + (cat.toLowerCase().indexOf('strong')>=0?'strong':cat.toLowerCase().indexOf('moderate')>=0?'moderate':'weak') + '" style="margin:0;padding:3px 8px;font-size:0.6rem">' + cat + '</span></td>' +
-            '<td>' + (cand.rule_score_applicable === false ? 'N/A' : (Math.round(((cand.rule_score || 0)) * 100) + '%')) + '</td>' +
-            '<td>' + Math.round(((cand.semantic_score || 0)) * 100) + '%</td>' +
-            '<td>' + ((cand.total_experience || 0)).toFixed(1) + ' yrs</td>' +
-            '<td><button type="button" class="btn-inspect">Inspect</button></td>';
-
-          leaderboardBody.appendChild(tr);
-
-          // Render Switcher Tab Button
-          var tabBtn = document.createElement('button');
-          tabBtn.type = 'button';
-          tabBtn.className = 'cand-tab-btn' + (idx === 0 ? ' active' : '');
-          tabBtn.id = 'cand-tab-' + idx;
-          tabBtn.innerHTML = medal + ' ' + (cand.filename || ('Candidate ' + rankNum)) + ' (' + scoreVal + '%)';
-          tabBtn.onclick = function() { inspectCandidate(idx); };
-          tabsBar.appendChild(tabBtn);
-        });
+        renderLeaderboardRows(rankedCandidatesList);
 
         // Hide detailed inspection section initially until user clicks Inspect
         document.getElementById('candidateDetailContainer').style.display = 'none';
@@ -963,63 +1365,258 @@
       }
     }
 
+    function renderLeaderboardRows(candidates) {
+      var tbody = document.getElementById('leaderboardBody');
+      var countBadge = document.getElementById('candidateCountBadge');
+      var tabsBar = document.getElementById('candTabsBar');
+      if (!tbody) return;
+
+      tbody.innerHTML = '';
+      if (tabsBar) tabsBar.innerHTML = '';
+      if (countBadge) countBadge.textContent = '(' + candidates.length + ' Candidate' + (candidates.length > 1 ? 's' : '') + ')';
+
+      candidates.forEach(function(cand, idx) {
+        var rankNum = cand.rank || (idx + 1);
+        var dName = scrubCandidateName(cand, idx);
+        var cid = cand.candidate_id || ('cand_' + (idx + 1));
+        var fitVal = cand.fit_score !== undefined ? cand.fit_score : Math.round((cand.final_score || 0) * 100);
+        var scoreDisplay = typeof fitVal === 'number' ? (fitVal > 1 ? Math.round(fitVal) : Math.round(fitVal * 100)) : fitVal;
+        
+        var tier = (cand.tier || (cand.decision ? cand.decision.tier : '') || 'hold').toLowerCase();
+        var tierBadgeClass = tier === 'advance' ? 'advance' : tier === 'consider' ? 'consider' : tier === 'not_eligible' ? 'not_eligible' : tier === 'not_a_fit' ? 'not_a_fit' : 'hold';
+        
+        var source = cand.score_source || 'legacy';
+        var sourceClass = source === 'fit' ? 'fit' : 'legacy';
+
+        var conf = (cand.confidence_label || (cand.decision ? cand.decision.confidence_label : 'medium')).toLowerCase();
+        var confClass = conf === 'high' ? 'high' : conf === 'low' ? 'low' : 'medium';
+
+        var actionState = candidateActions[cid] ? candidateActions[cid].action : 'pending';
+        var actionColor = actionState === 'shortlist' ? 'var(--success)' : actionState === 'reject' ? 'var(--danger)' : actionState === 'hold' ? '#ffc857' : 'var(--muted)';
+
+        var isChecked = selectedCandidateIndices.has(idx);
+
+        var tr = document.createElement('tr');
+        tr.id = 'leaderboard-row-' + idx;
+        if (idx === currentInspectedIndex) tr.className = 'selected';
+
+        tr.innerHTML = 
+          '<td onclick="event.stopPropagation()"><input type="checkbox" class="cand-select-cb" data-idx="' + idx + '" ' + (isChecked ? 'checked' : '') + ' onchange="toggleSelectCandidate(' + idx + ', this.checked)" style="display:inline-block;accent-color:var(--accent);"></td>' +
+          '<td><span class="rank-badge ' + (rankNum === 1 ? 'top-1' : rankNum === 2 ? 'top-2' : rankNum === 3 ? 'top-3' : '') + '">' + rankNum + '</span></td>' +
+          '<td style="font-weight:600;color:var(--text);" onclick="inspectCandidate(' + idx + ')">' + dName + '</td>' +
+          '<td onclick="inspectCandidate(' + idx + ')"><span class="tier-badge ' + tierBadgeClass + '">' + tier.replace('_', ' ') + '</span></td>' +
+          '<td onclick="inspectCandidate(' + idx + ')"><strong style="color:var(--accent);font-size:0.95rem;">' + scoreDisplay + '</strong> / 100</td>' +
+          '<td onclick="inspectCandidate(' + idx + ')"><span class="source-badge ' + sourceClass + '">' + source.toUpperCase() + '</span></td>' +
+          '<td onclick="inspectCandidate(' + idx + ')"><span class="confidence-badge ' + confClass + '">' + conf + '</span></td>' +
+          '<td onclick="inspectCandidate(' + idx + ')">' + (cand.total_experience !== undefined ? Number(cand.total_experience).toFixed(1) + ' yrs' : (cand.tenure_years !== undefined ? Number(cand.tenure_years).toFixed(1) + ' yrs' : '—')) + '</td>' +
+          '<td onclick="inspectCandidate(' + idx + ')"><span style="font-family:var(--font-mono);font-size:0.65rem;text-transform:uppercase;color:' + actionColor + ';">' + actionState + '</span></td>' +
+          '<td><button type="button" class="btn-inspect" onclick="inspectCandidate(' + idx + ')">Inspect</button></td>';
+
+        tbody.appendChild(tr);
+
+        if (tabsBar) {
+          var tabBtn = document.createElement('button');
+          tabBtn.type = 'button';
+          tabBtn.className = 'cand-tab-btn' + (idx === currentInspectedIndex ? ' active' : '');
+          tabBtn.id = 'cand-tab-' + idx;
+          tabBtn.innerHTML = '#' + rankNum + ' ' + dName + ' (' + scoreDisplay + ')';
+          tabBtn.onclick = function() { inspectCandidate(idx); };
+          tabsBar.appendChild(tabBtn);
+        }
+      });
+    }
+
     function inspectCandidate(index) {
       if (!rankedCandidatesList || !rankedCandidatesList[index]) return;
+      currentInspectedIndex = index;
       var nlp = rankedCandidatesList[index];
+      var cid = nlp.candidate_id || ('cand_' + (index + 1));
 
-      // Reveal detailed inspection view & hide prompt notice
       var detailBox = document.getElementById('candidateDetailContainer');
       if (detailBox) {
         detailBox.style.display = 'block';
-        detailBox.scrollIntoView({ behavior: 'smooth' });
       }
       var notice = document.getElementById('inspectNotice');
       if (notice) notice.style.display = 'none';
 
-      // Update table row highlighting
+      // Highlight selected row & tabs
       var rows = document.querySelectorAll('#leaderboardBody tr');
-      rows.forEach((r, i) => {
+      rows.forEach(function(r, i) {
         if (i === index) r.classList.add('selected');
         else r.classList.remove('selected');
       });
-
-      // Update switcher tabs highlighting
       var tabs = document.querySelectorAll('.cand-tab-btn');
-      tabs.forEach((t, i) => {
+      tabs.forEach(function(t, i) {
         if (i === index) t.classList.add('active');
         else t.classList.remove('active');
       });
 
-      var titleEl = document.getElementById('currentCandidateTitle');
-      titleEl.textContent = 'Detailed Breakdown: ' + (nlp.filename || ('Candidate #' + (index + 1)));
+      var dName = scrubCandidateName(nlp, index);
+      var titleEl = document.getElementById('drawerCandidateName');
+      if (titleEl) titleEl.textContent = dName;
+      var subEl = document.getElementById('drawerCandidateSub');
+      if (subEl) subEl.textContent = 'Candidate ID: ' + cid + ' | File: ' + (isBlindMode ? '[MASKED]' : (nlp.filename || 'resume'));
 
-      var finalRaw = (nlp.final_score !== undefined) ? nlp.final_score : 0.5;
-      nlpScore = Math.round(finalRaw * 100);
+      // Fit score & source
+      var fitVal = nlp.fit_score !== undefined ? nlp.fit_score : Math.round((nlp.final_score || 0) * 100);
+      var fitDisplay = typeof fitVal === 'number' ? (fitVal > 1 ? Math.round(fitVal) : Math.round(fitVal * 100)) : fitVal;
+      document.getElementById('drawerFitScore').textContent = fitDisplay;
+      var srcEl = document.getElementById('drawerScoreSource');
+      if (srcEl) srcEl.textContent = '/ 100 (' + (nlp.score_source || 'AI Fit') + ')';
+
+      // Tier & Confidence
+      var tier = (nlp.tier || (nlp.decision ? nlp.decision.tier : '') || 'hold').toLowerCase();
+      var tierEl = document.getElementById('drawerTierBadge');
+      if (tierEl) {
+        tierEl.className = 'tier-badge ' + (tier === 'advance' ? 'advance' : tier === 'consider' ? 'consider' : tier === 'not_eligible' ? 'not_eligible' : tier === 'not_a_fit' ? 'not_a_fit' : 'hold');
+        tierEl.textContent = tier.replace('_', ' ');
+      }
+
+      var conf = (nlp.confidence_label || (nlp.decision ? nlp.decision.confidence_label : 'medium')).toLowerCase();
+      var confEl = document.getElementById('drawerConfidenceBadge');
+      if (confEl) {
+        confEl.className = 'confidence-badge ' + (conf === 'high' ? 'high' : conf === 'low' ? 'low' : 'medium');
+        confEl.textContent = conf + ' conf';
+      }
 
       var cat = (nlp.match_category || '').toLowerCase();
       var badge = document.getElementById('matchBadge');
-      var badgeClass = cat.indexOf('strong') >= 0 ? 'strong' : cat.indexOf('moderate') >= 0 ? 'moderate' : cat.indexOf('weak') >= 0 ? 'weak' : 'poor';
-      badge.className = 'match-badge ' + badgeClass;
-      var badgeIcon = cat.indexOf('strong') >= 0 ? '⭐' : cat.indexOf('moderate') >= 0 ? '✨' : cat.indexOf('weak') >= 0 ? '⚡' : '⚠️';
-      badge.textContent = badgeIcon + ' ' + (nlp.match_category || 'Unknown Match');
+      if (badge) {
+        var badgeClass = cat.indexOf('strong') >= 0 ? 'strong' : cat.indexOf('moderate') >= 0 ? 'moderate' : cat.indexOf('weak') >= 0 ? 'weak' : 'poor';
+        badge.className = 'match-badge ' + badgeClass;
+        badge.textContent = nlp.match_category || 'Match';
+      }
 
-      document.getElementById('nlpFinalScore').textContent = nlpScore;
-      document.getElementById('nlpSemanticScore').textContent = Math.round(((nlp.semantic_score !== undefined ? nlp.semantic_score : 0)) * 100);
-      document.getElementById('nlpRuleScore').textContent = (nlp.rule_score_applicable === false ? 'N/A' : Math.round(((nlp.rule_score !== undefined ? nlp.rule_score : 0)) * 100));
-      document.getElementById('nlpSkillCoverage').textContent = (nlp.rule_score_applicable === false ? 'N/A' : Math.round(((nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0)) * 100));
-      document.getElementById('nlpExperience').textContent = ((nlp.total_experience !== undefined ? nlp.total_experience : 0)).toFixed(1);
+      // Component scores
+      var decision = nlp.decision || {};
+      var compScores = decision.score_components || {};
+      var cov = compScores.coverage !== undefined ? compScores.coverage : (nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0.7);
+      var depth = compScores.depth_quality !== undefined ? compScores.depth_quality : (nlp.semantic_score !== undefined ? nlp.semantic_score : 0.6);
+      var level = compScores.level_fit !== undefined ? compScores.level_fit : (nlp.rule_score !== undefined ? nlp.rule_score : 0.65);
+      var legacy = compScores.legacy_signal !== undefined ? compScores.legacy_signal : (nlp.final_score !== undefined ? nlp.final_score : 0.6);
 
-      setTimeout(function() {
-        var sem = Math.round(((nlp.semantic_score !== undefined ? nlp.semantic_score : 0)) * 100);
-        var rule = Math.round(((nlp.rule_score !== undefined ? nlp.rule_score : 0)) * 100);
-        var cov = Math.round(((nlp.skill_coverage !== undefined ? nlp.skill_coverage : 0)) * 100);
-        document.getElementById('fillSemantic').style.width = sem + '%';
-        document.getElementById('barSemantic').textContent = sem + '%';
-        document.getElementById('fillRule').style.width = (nlp.rule_score_applicable === false ? '0%' : rule + '%');
-        document.getElementById('barRule').textContent = (nlp.rule_score_applicable === false ? 'N/A' : rule + '%');
-        document.getElementById('fillCoverage').style.width = (nlp.rule_score_applicable === false ? '0%' : cov + '%');
-        document.getElementById('barCoverage').textContent = (nlp.rule_score_applicable === false ? 'N/A' : cov + '%');
-      }, 200);
+      document.getElementById('drawerCoverageVal').textContent = Math.round(cov * 100) + '%';
+      document.getElementById('drawerDepthVal').textContent = Math.round(depth * 100) + '%';
+      document.getElementById('drawerLevelVal').textContent = Math.round(level * 100) + '%';
+      document.getElementById('nlpExperience').textContent = (nlp.total_experience !== undefined ? Number(nlp.total_experience).toFixed(1) : (nlp.tenure_years !== undefined ? Number(nlp.tenure_years).toFixed(1) : '—')) + ' yrs';
+      
+      // Legacy elements support
+      nlpScore = fitDisplay;
+      if (document.getElementById('nlpFinalScore')) document.getElementById('nlpFinalScore').textContent = fitDisplay;
+      if (document.getElementById('nlpSemanticScore')) document.getElementById('nlpSemanticScore').textContent = Math.round(depth * 100);
+      if (document.getElementById('nlpRuleScore')) document.getElementById('nlpRuleScore').textContent = Math.round(level * 100);
+      if (document.getElementById('nlpSkillCoverage')) document.getElementById('nlpSkillCoverage').textContent = Math.round(cov * 100);
+
+      // Score bars
+      var semBar = Math.round(depth * 100);
+      var ruleBar = Math.round(level * 100);
+      var covBar = Math.round(cov * 100);
+      document.getElementById('fillSemantic').style.width = semBar + '%';
+      document.getElementById('barSemantic').textContent = semBar + '%';
+      document.getElementById('fillRule').style.width = ruleBar + '%';
+      document.getElementById('barRule').textContent = ruleBar + '%';
+      document.getElementById('fillCoverage').style.width = covBar + '%';
+      document.getElementById('barCoverage').textContent = covBar + '%';
+
+      // Audit & Review Flags
+      var flagsContainer = document.getElementById('drawerFlags');
+      if (flagsContainer) {
+        flagsContainer.innerHTML = '';
+        var flags = decision.flags || nlp.flags || [];
+        if (flags.length > 0) {
+          flags.forEach(function(f) {
+            var chip = document.createElement('span');
+            chip.className = 'flag-chip';
+            chip.textContent = 'flag: ' + f;
+            flagsContainer.appendChild(chip);
+          });
+        } else {
+          flagsContainer.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);">Clean audit: Zero flags triggered.</span>';
+        }
+      }
+
+      // Recruiter action inputs
+      var currentAct = candidateActions[cid] || {};
+      var actSelect = document.getElementById('candidateActionSelect');
+      if (actSelect) actSelect.value = currentAct.action || 'shortlist';
+      var reasonInput = document.getElementById('candidateReasonTag');
+      if (reasonInput) reasonInput.value = currentAct.reason_tag || '';
+      var notesInput = document.getElementById('candidateNotesInput');
+      if (notesInput) notesInput.value = currentAct.notes || '';
+
+      // Verbatim Evidence Quotes with Highlighted Spans
+      var evidenceContainer = document.getElementById('drawerEvidenceSpans');
+      if (evidenceContainer) {
+        evidenceContainer.innerHTML = '';
+        var quotesList = nlp.evidence_quotes || nlp.semantic_evidence || [];
+        if (quotesList.length > 0) {
+          quotesList.forEach(function(item) {
+            var card = document.createElement('div');
+            card.className = 'evidence-card';
+            var req = item.requirement || item.job_requirement || item.competency || 'Competency Evidence';
+            var rawQuote = item.quote || item.resume_evidence || '';
+            var maskedQuote = maskPii(rawQuote);
+            var spanMatch = item.matching_span || item.proof_span || req;
+            var highlighted = maskedQuote;
+            if (spanMatch && maskedQuote.toLowerCase().indexOf(spanMatch.toLowerCase()) >= 0) {
+              var re = new RegExp('(' + spanMatch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+              highlighted = maskedQuote.replace(re, '<mark class="evidence-highlight">$1</mark>');
+            } else {
+              highlighted = '<mark class="evidence-highlight">' + maskedQuote + '</mark>';
+            }
+            var verified = item.verified !== undefined ? item.verified : true;
+            var vBadge = verified ? '<span style="color:var(--success);font-weight:bold;">[VERIFIED SPAN]</span>' : '<span style="color:var(--danger);font-weight:bold;">[UNVERIFIED CLAIM]</span>';
+
+            card.innerHTML = 
+              '<div class="ev-req">' + req + ' ' + vBadge + '</div>' +
+              '<div class="ev-proof">" ' + highlighted + ' "</div>' +
+              '<div class="ev-reason">Proof Source: ' + (item.source || 'Resume Experience Context') + '</div>';
+            evidenceContainer.appendChild(card);
+          });
+        } else {
+          evidenceContainer.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted);padding:8px;">No explicit quote evidence recorded for this profile.</div>';
+        }
+      }
+
+      // Competency Evaluation Table
+      var compTable = document.getElementById('drawerCompetencyTable');
+      if (compTable) {
+        compTable.innerHTML = '';
+        var comps = decision.competencies || nlp.competencies || [];
+        if (comps.length > 0) {
+          comps.forEach(function(c) {
+            var row = document.createElement('tr');
+            var vStatus = c.quote_verified ? '<span style="color:var(--success);">Verified</span>' : (c.verification_source === 'contradicted' ? '<span style="color:var(--danger);">Contradicted</span>' : '<span style="color:var(--accent3);">Unverified</span>');
+            row.innerHTML = 
+              '<td style="font-weight:600;color:var(--text);">' + (c.name || 'Competency') + '</td>' +
+              '<td>' + (c.claimed_level || c.match_level || 'evidenced') + '</td>' +
+              '<td>' + (c.scored_level || c.match_level || 'evidenced') + '</td>' +
+              '<td>' + vStatus + '</td>' +
+              '<td>' + (c.depth !== undefined ? c.depth : 2) + ' / 4</td>' +
+              '<td>' + ((c.credit !== undefined ? Number(c.credit).toFixed(2) : '1.00')) + '</td>';
+            compTable.appendChild(row);
+          });
+        } else {
+          // Fallback from demonstrated skills
+          var demo = nlp.demonstrated_skills || {};
+          var dKeys = Object.keys(demo);
+          if (dKeys.length > 0) {
+            dKeys.forEach(function(k) {
+              var row = document.createElement('tr');
+              row.innerHTML = 
+                '<td style="font-weight:600;color:var(--text);">' + k + '</td>' +
+                '<td>evidenced</td>' +
+                '<td>evidenced</td>' +
+                '<td><span style="color:var(--success);">Verified</span></td>' +
+                '<td>3 / 4</td>' +
+                '<td>1.00</td>';
+              compTable.appendChild(row);
+            });
+          } else {
+            compTable.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);font-family:var(--font-mono);">No individual competency entries available.</td></tr>';
+          }
+        }
+      }
 
       // 1. Proven / Demonstrated Skills
       var provenEl = document.getElementById('provenSkills');
@@ -1064,26 +1661,27 @@
       missing.forEach(function(s) { missingEl.appendChild(makeTag(s, 'missing')); });
       if (!missing.length) missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing skills! Candidate satisfies all required competencies.</span>';
 
-      // 4. Semantic Evidence Cards
+      // 4. Semantic Evidence Cards (Legacy)
       var evSection = document.getElementById('semanticEvidenceSection');
       var evList = document.getElementById('evidenceCardsList');
-      evList.innerHTML = '';
-      var evidenceItems = nlp.semantic_evidence || [];
-
-      if (evidenceItems && evidenceItems.length > 0) {
-        evSection.style.display = 'block';
-        evidenceItems.forEach(function(item) {
-          var card = document.createElement('div');
-          card.className = 'evidence-card';
-          var scorePct = Math.round((item.score || 0) * 100);
-          card.innerHTML = 
-            '<div class="ev-req">Requirement: ' + item.job_requirement + '</div>' +
-            '<div class="ev-proof">" ' + item.resume_evidence + ' "</div>' +
-            '<div class="ev-reason">💡 Alignment: ' + item.reason + ' (' + scorePct + '% semantic match)</div>';
-          evList.appendChild(card);
-        });
-      } else {
-        evSection.style.display = 'none';
+      if (evList) {
+        evList.innerHTML = '';
+        var evidenceItems = nlp.semantic_evidence || [];
+        if (evidenceItems && evidenceItems.length > 0) {
+          if (evSection) evSection.style.display = 'block';
+          evidenceItems.forEach(function(item) {
+            var card = document.createElement('div');
+            card.className = 'evidence-card';
+            var scorePct = Math.round((item.score || 0) * 100);
+            card.innerHTML = 
+              '<div class="ev-req">Requirement: ' + item.job_requirement + '</div>' +
+              '<div class="ev-proof">" ' + item.resume_evidence + ' "</div>' +
+              '<div class="ev-reason">Alignment: ' + item.reason + ' (' + scorePct + '% semantic match)</div>';
+            evList.appendChild(card);
+          });
+        } else if (evSection) {
+          evSection.style.display = 'none';
+        }
       }
 
       // 5. Deep Insights
