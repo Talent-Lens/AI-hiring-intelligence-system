@@ -289,7 +289,19 @@
       background: var(--surface); border: 1px solid var(--border); color: var(--muted);
     }
     .source-badge.fit { border-color: rgba(200,255,87,0.4); color: var(--accent); }
-    .source-badge.legacy { border-color: rgba(255,200,87,0.4); color: #ffc857; }
+    .source-badge.legacy { border-color: rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: var(--muted); }
+
+    .score-badge-pill {
+      display: inline-block; padding: 3px 8px; border-radius: 6px;
+      font-family: var(--font-mono); font-weight: 700; font-size: 0.82rem;
+    }
+    .score-badge-high { background: rgba(87,255,170,0.12); color: var(--success); border: 1px solid rgba(87,255,170,0.3); }
+    .score-badge-med { background: rgba(255,200,87,0.12); color: #ffc857; border: 1px solid rgba(255,200,87,0.3); }
+    .score-badge-low { background: rgba(255,87,87,0.12); color: var(--danger); border: 1px solid rgba(255,87,87,0.3); }
+
+    .leaderboard-table tr:hover {
+      background: linear-gradient(90deg, rgba(200,255,87,0.05) 0%, rgba(87,200,255,0.03) 100%);
+    }
 
     /* EVIDENCE HIGHLIGHT */
     mark.evidence-highlight {
@@ -426,6 +438,12 @@
         This pool contains both AI-evaluated candidates and rule-based legacy fallbacks. Scores are segregated and displayed with source tags without direct cross-ranking.
       </div>
 
+      <!-- All-Legacy Warning Banner -->
+      <div id="allLegacyBanner" class="banner banner-mixed" style="display:none;background:rgba(255,200,87,0.08);border:1px solid rgba(255,200,87,0.35);color:#ffc857;">
+        <strong>Notice: Rule-Based Evaluation Active</strong><br>
+        Candidates evaluated via keyword and semantic embeddings matching. Connect a Gemini API key and set a valid model in config/llm.yaml to unlock deep competency analysis, evidence verification, and accurate scoring.
+      </div>
+
       <!-- Recruiter Actions & Blind Mode Toolbar -->
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 18px;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -505,30 +523,35 @@
           </div>
         </div>
 
+        <!-- Legacy Candidate Notice Banner in Drawer -->
+        <div id="drawerLegacyBanner" class="banner banner-mixed" style="display:none;background:rgba(255,200,87,0.08);border:1px solid rgba(255,200,87,0.35);color:#ffc857;margin-bottom:16px;">
+          <strong>Legacy Mode:</strong> AI deep evaluation unavailable for this candidate. Scores are based on keyword and semantic matching only.
+        </div>
+
         <!-- 4-Component Score breakdown grid -->
         <div class="nlp-scores-grid" id="drawerComponentScores">
           <div class="nlp-score-card">
-            <div class="sc-label">Fit Score</div>
+            <div class="sc-label" id="lblCardFit">Fit Score</div>
             <div class="sc-val" id="drawerFitScore">—</div>
             <div class="sc-sub" id="drawerScoreSource">/ 100 (AI Fit)</div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Coverage (55%)</div>
+            <div class="sc-label" id="lblCardCoverage">Coverage (55%)</div>
             <div class="sc-val" id="drawerCoverageVal">—</div>
-            <div class="sc-sub" id="nlpSkillCoverage">% of required skills</div>
+            <div class="sc-sub" id="subCardCoverage"><span id="nlpSkillCoverage">% of required skills</span></div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Depth &amp; Quality (20%)</div>
+            <div class="sc-label" id="lblCardDepth">Depth &amp; Quality (20%)</div>
             <div class="sc-val" id="drawerDepthVal">—</div>
-            <div class="sc-sub" id="nlpSemanticScore">Semantic evidence depth</div>
+            <div class="sc-sub" id="subCardDepth"><span id="nlpSemanticScore">Semantic evidence depth</span></div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Level Fit (15%)</div>
+            <div class="sc-label" id="lblCardLevel">Level Fit (15%)</div>
             <div class="sc-val" id="drawerLevelVal">—</div>
-            <div class="sc-sub" id="nlpRuleScore">Expected vs observed</div>
+            <div class="sc-sub" id="subCardLevel"><span id="nlpRuleScore">Expected vs observed</span></div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label">Experience &amp; Legacy</div>
+            <div class="sc-label" id="lblCardExp">Experience &amp; Legacy</div>
             <div class="sc-val" id="nlpExperience">—</div>
             <div class="sc-sub" id="nlpFinalScore">years / legacy signal</div>
           </div>
@@ -1022,6 +1045,23 @@
         .replace(/(?:github\.com|linkedin\.com)[^\s<>"'\)]*/gi, '<URL>');
     }
 
+    function formatExperienceDisplay(cand) {
+      if (!cand) return '—';
+      var decision = cand.decision || {};
+      var facts = decision.facts || {};
+      var tSource = cand.tenure_source || facts.tenure_source || (decision.tenure_source || '');
+      var exp = cand.total_experience !== undefined ? Number(cand.total_experience) : (cand.tenure_years !== undefined ? Number(cand.tenure_years) : 0);
+      var isInternOnly = cand.is_internship_only || facts.is_internship_only;
+
+      if (tSource === 'none' || exp === 0) {
+        return 'Fresh Graduate';
+      }
+      if (exp < 1.0 || isInternOnly) {
+        return '< 1 yr (intern/fresh)';
+      }
+      return exp.toFixed(1) + ' yrs';
+    }
+
     // Checkbox selection & bulk actions
     function toggleSelectAll(checked) {
       selectedCandidateIndices.clear();
@@ -1226,7 +1266,7 @@
         }
       }
 
-      // Local re-scoring adjustment
+      // Local re-scoring adjustment (Works for both AI and Legacy modes)
       var weightSum = 0;
       var mustCriteria = new Set();
       updated.forEach(function(c) {
@@ -1246,16 +1286,27 @@
           if (isM) scoreContrib += eff;
           else if (c.importance === 'must') missingMust++;
         });
-        var cov = weightSum > 0 ? (scoreContrib / weightSum) : 0.5;
-        var rawFit = (cov * 55) + 35;
-        if (missingMust > 0) rawFit = Math.min(rawFit, 65);
-        cand.fit_score = Math.round(rawFit * 10) / 10;
-        cand.final_score = cand.fit_score / 100.0;
+
+        var newRule = weightSum > 0 ? (scoreContrib / weightSum) : (cand.rule_score || 0.5);
+        cand.rule_score = Math.round(newRule * 1000) / 1000;
+
+        var penalty = 1.0;
+        if (missingMust === 1) penalty = 0.9;
+        else if (missingMust === 2) penalty = 0.8;
+        else if (missingMust >= 3) penalty = 0.6;
+
+        var sem = cand.semantic_score !== undefined ? cand.semantic_score : 0.5;
+        var expBonus = (cand.total_experience >= 3.0) ? 0.05 : 0.0;
+        var baseScore = (0.4 * sem) + (0.6 * newRule);
+        var adjustedFinal = Math.min(1.0, Math.max(0.0, (baseScore + expBonus) * penalty));
+
+        cand.final_score = Math.round(adjustedFinal * 10000) / 10000;
+        cand.fit_score = Math.round(adjustedFinal * 1000) / 10;
         cand.tier = cand.fit_score >= 75 ? 'advance' : cand.fit_score >= 55 ? 'consider' : cand.fit_score >= 35 ? 'hold' : 'not_a_fit';
       });
 
       rankedCandidatesList.sort(function(a, b) {
-        return (b.fit_score || 0) - (a.fit_score || 0);
+        return (b.final_score || 0) - (a.final_score || 0);
       });
       rankedCandidatesList.forEach(function(c, i) { c.rank = i + 1; });
 
@@ -1340,6 +1391,13 @@
         var isMixed = (data.pool_summary && data.pool_summary.mixed_pool_banner) || (data.pool_summary && data.pool_summary.legacy_count > 0 && data.pool_summary.llm_count > 0) || data.mixed_pool_banner;
         if (mixedBanner) mixedBanner.style.display = isMixed ? 'block' : 'none';
 
+        // All-Legacy Warning Banner
+        var allLegacy = candidates.length > 0 && candidates.every(function(c) {
+          return (c.score_source === 'legacy') || (!c.score_source && (!c.decision || c.decision.engine_mode === 'legacy'));
+        });
+        var allLegBanner = document.getElementById('allLegacyBanner');
+        if (allLegBanner) allLegBanner.style.display = allLegacy ? 'block' : 'none';
+
         // Criteria initialization
         if (data.criteria && data.criteria.length > 0) {
           renderCriteriaPanel(data.criteria);
@@ -1350,6 +1408,20 @@
             critList.push({ name: k, importance: w === 3 ? 'must' : w === 2 ? 'should' : 'nice', weight: 1.0 });
           });
           renderCriteriaPanel(critList);
+        } else {
+          var allSkillsSet = new Set();
+          candidates.forEach(function(c) {
+            (c.matched_skills || []).forEach(function(s) { allSkillsSet.add(s); });
+            (c.missing_skills || []).forEach(function(s) { allSkillsSet.add(s); });
+            (c.missing_required || []).forEach(function(s) { allSkillsSet.add(s); });
+          });
+          if (allSkillsSet.size > 0) {
+            var derived = [];
+            allSkillsSet.forEach(function(s) {
+              derived.push({ name: s, importance: 'should', weight: 1.0 });
+            });
+            renderCriteriaPanel(derived);
+          }
         }
 
         renderLeaderboardRows(rankedCandidatesList);
@@ -1396,6 +1468,16 @@
 
         var isChecked = selectedCandidateIndices.has(idx);
 
+        var scoreNum = typeof fitVal === 'number' ? Math.round(fitVal > 1 ? fitVal : fitVal * 100) : parseInt(fitVal, 10);
+        var scoreBadgeClass = scoreNum >= 70 ? 'score-badge-high' : scoreNum >= 50 ? 'score-badge-med' : 'score-badge-low';
+        var scoreHtml = '<span class="score-badge-pill ' + scoreBadgeClass + '">' + scoreDisplay + '</span> <span style="color:var(--muted);font-size:0.72rem;">/ 100</span>';
+        
+        var sourceBadgeHtml = (source === 'fit' || source === 'fit_score') ? 
+          '<span class="source-badge fit">AI FIT</span>' : 
+          '<span class="source-badge legacy" title="Rule-based matching fallback without LLM deep evaluation">LEGACY <span style="cursor:help;opacity:0.7;font-size:0.6rem;">[i]</span></span>';
+        
+        var expDisplay = formatExperienceDisplay(cand);
+
         var tr = document.createElement('tr');
         tr.id = 'leaderboard-row-' + idx;
         if (idx === currentInspectedIndex) tr.className = 'selected';
@@ -1405,10 +1487,10 @@
           '<td><span class="rank-badge ' + (rankNum === 1 ? 'top-1' : rankNum === 2 ? 'top-2' : rankNum === 3 ? 'top-3' : '') + '">' + rankNum + '</span></td>' +
           '<td style="font-weight:600;color:var(--text);" onclick="inspectCandidate(' + idx + ')">' + dName + '</td>' +
           '<td onclick="inspectCandidate(' + idx + ')"><span class="tier-badge ' + tierBadgeClass + '">' + tier.replace('_', ' ') + '</span></td>' +
-          '<td onclick="inspectCandidate(' + idx + ')"><strong style="color:var(--accent);font-size:0.95rem;">' + scoreDisplay + '</strong> / 100</td>' +
-          '<td onclick="inspectCandidate(' + idx + ')"><span class="source-badge ' + sourceClass + '">' + source.toUpperCase() + '</span></td>' +
+          '<td onclick="inspectCandidate(' + idx + ')">' + scoreHtml + '</td>' +
+          '<td onclick="inspectCandidate(' + idx + ')">' + sourceBadgeHtml + '</td>' +
           '<td onclick="inspectCandidate(' + idx + ')"><span class="confidence-badge ' + confClass + '">' + conf + '</span></td>' +
-          '<td onclick="inspectCandidate(' + idx + ')">' + (cand.total_experience !== undefined ? Number(cand.total_experience).toFixed(1) + ' yrs' : (cand.tenure_years !== undefined ? Number(cand.tenure_years).toFixed(1) + ' yrs' : '—')) + '</td>' +
+          '<td onclick="inspectCandidate(' + idx + ')">' + expDisplay + '</td>' +
           '<td onclick="inspectCandidate(' + idx + ')"><span style="font-family:var(--font-mono);font-size:0.65rem;text-transform:uppercase;color:' + actionColor + ';">' + actionState + '</span></td>' +
           '<td><button type="button" class="btn-inspect" onclick="inspectCandidate(' + idx + ')">Inspect</button></td>';
 
@@ -1495,22 +1577,69 @@
       var level = compScores.level_fit !== undefined ? compScores.level_fit : (nlp.rule_score !== undefined ? nlp.rule_score : 0.65);
       var legacy = compScores.legacy_signal !== undefined ? compScores.legacy_signal : (nlp.final_score !== undefined ? nlp.final_score : 0.6);
 
-      document.getElementById('drawerCoverageVal').textContent = Math.round(cov * 100) + '%';
-      document.getElementById('drawerDepthVal').textContent = Math.round(depth * 100) + '%';
-      document.getElementById('drawerLevelVal').textContent = Math.round(level * 100) + '%';
-      document.getElementById('nlpExperience').textContent = (nlp.total_experience !== undefined ? Number(nlp.total_experience).toFixed(1) : (nlp.tenure_years !== undefined ? Number(nlp.tenure_years).toFixed(1) : '—')) + ' yrs';
+      var isLegacy = (nlp.score_source === 'legacy') || (!nlp.score_source && (!decision || decision.engine_mode === 'legacy'));
+      var dLegBanner = document.getElementById('drawerLegacyBanner');
+      if (dLegBanner) dLegBanner.style.display = isLegacy ? 'block' : 'none';
+
+      var lblCov = document.getElementById('lblCardCoverage');
+      var subCov = document.getElementById('subCardCoverage');
+      var lblDepth = document.getElementById('lblCardDepth');
+      var subDepth = document.getElementById('subCardDepth');
+      var lblLevel = document.getElementById('lblCardLevel');
+      var subLevel = document.getElementById('subCardLevel');
+
+      var covValDisplay, depthValDisplay, levelValDisplay;
+      var semBar, ruleBar, covBar;
+
+      if (isLegacy) {
+        if (lblCov) lblCov.textContent = 'Skill Coverage';
+        if (subCov) subCov.innerHTML = '<span id="nlpSkillCoverage">Matched required skills</span>';
+        if (lblDepth) lblDepth.textContent = 'Semantic Match';
+        if (subDepth) subDepth.innerHTML = '<span id="nlpSemanticScore">Embedding cosine similarity</span>';
+        if (lblLevel) lblLevel.textContent = 'Rule Match';
+        if (subLevel) subLevel.innerHTML = '<span id="nlpRuleScore">Weighted keyword overlap</span>';
+
+        var covPct = Math.round((nlp.skill_coverage !== undefined ? nlp.skill_coverage : (cov || 0)) * 100);
+        var semPct = Math.round((nlp.semantic_score !== undefined ? nlp.semantic_score : (depth || 0)) * 100);
+        var rulePct = Math.round((nlp.rule_score !== undefined ? nlp.rule_score : (level || 0)) * 100);
+
+        covValDisplay = covPct + '%';
+        depthValDisplay = semPct + '%';
+        levelValDisplay = rulePct + '%';
+
+        semBar = semPct;
+        ruleBar = rulePct;
+        covBar = covPct;
+      } else {
+        if (lblCov) lblCov.textContent = 'Coverage (55%)';
+        if (subCov) subCov.innerHTML = '<span id="nlpSkillCoverage">% of required skills</span>';
+        if (lblDepth) lblDepth.textContent = 'Depth & Quality (20%)';
+        if (subDepth) subDepth.innerHTML = '<span id="nlpSemanticScore">Semantic evidence depth</span>';
+        if (lblLevel) lblLevel.textContent = 'Level Fit (15%)';
+        if (subLevel) subLevel.innerHTML = '<span id="nlpRuleScore">Expected vs observed</span>';
+
+        covValDisplay = Math.round(cov * 100) + '%';
+        depthValDisplay = Math.round(depth * 100) + '%';
+        levelValDisplay = Math.round(level * 100) + '%';
+
+        semBar = Math.round(depth * 100);
+        ruleBar = Math.round(level * 100);
+        covBar = Math.round(cov * 100);
+      }
+
+      document.getElementById('drawerCoverageVal').textContent = covValDisplay;
+      document.getElementById('drawerDepthVal').textContent = depthValDisplay;
+      document.getElementById('drawerLevelVal').textContent = levelValDisplay;
+      document.getElementById('nlpExperience').textContent = formatExperienceDisplay(nlp);
       
       // Legacy elements support
       nlpScore = fitDisplay;
       if (document.getElementById('nlpFinalScore')) document.getElementById('nlpFinalScore').textContent = fitDisplay;
-      if (document.getElementById('nlpSemanticScore')) document.getElementById('nlpSemanticScore').textContent = Math.round(depth * 100);
-      if (document.getElementById('nlpRuleScore')) document.getElementById('nlpRuleScore').textContent = Math.round(level * 100);
-      if (document.getElementById('nlpSkillCoverage')) document.getElementById('nlpSkillCoverage').textContent = Math.round(cov * 100);
+      if (document.getElementById('nlpSemanticScore')) document.getElementById('nlpSemanticScore').textContent = semBar;
+      if (document.getElementById('nlpRuleScore')) document.getElementById('nlpRuleScore').textContent = ruleBar;
+      if (document.getElementById('nlpSkillCoverage')) document.getElementById('nlpSkillCoverage').textContent = covBar;
 
       // Score bars
-      var semBar = Math.round(depth * 100);
-      var ruleBar = Math.round(level * 100);
-      var covBar = Math.round(cov * 100);
       document.getElementById('fillSemantic').style.width = semBar + '%';
       document.getElementById('barSemantic').textContent = semBar + '%';
       document.getElementById('fillRule').style.width = ruleBar + '%';
@@ -1518,7 +1647,7 @@
       document.getElementById('fillCoverage').style.width = covBar + '%';
       document.getElementById('barCoverage').textContent = covBar + '%';
 
-      // Audit & Review Flags
+      // Audit & Review Flags (Handle string and object flags properly)
       var flagsContainer = document.getElementById('drawerFlags');
       if (flagsContainer) {
         flagsContainer.innerHTML = '';
@@ -1527,7 +1656,8 @@
           flags.forEach(function(f) {
             var chip = document.createElement('span');
             chip.className = 'flag-chip';
-            chip.textContent = 'flag: ' + f;
+            var flagName = (typeof f === 'object' && f !== null) ? (f.flag || f.name || f.code || JSON.stringify(f)) : String(f);
+            chip.textContent = 'flag: ' + flagName;
             flagsContainer.appendChild(chip);
           });
         } else {
@@ -1613,7 +1743,10 @@
               compTable.appendChild(row);
             });
           } else {
-            compTable.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);font-family:var(--font-mono);">No individual competency entries available.</td></tr>';
+            var compMsg = isLegacy ? 
+              'AI competency evaluation requires LLM connection. Currently using rule-based scoring.' : 
+              'No individual competency entries available.';
+            compTable.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);font-family:var(--font-mono);padding:14px;">' + compMsg + '</td></tr>';
           }
         }
       }
@@ -1632,8 +1765,16 @@
           tag.innerHTML = '<div class="tag-dot"></div>' + s + '<span class="skill-badge-sub">PROVEN</span>';
           provenEl.appendChild(tag);
         });
+      } else if (nlp.matched_skills && nlp.matched_skills.length > 0) {
+        // Fallback in legacy mode: populate from matched_skills
+        nlp.matched_skills.forEach(function(s) {
+          var tag = document.createElement('div');
+          tag.className = 'skill-tag proven';
+          tag.innerHTML = '<div class="tag-dot"></div>' + s + '<span class="skill-badge-sub">MATCHED</span>';
+          provenEl.appendChild(tag);
+        });
       } else {
-        provenEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No project-proven skills detected</span>';
+        provenEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No matched skills detected</span>';
       }
 
       // 2. Mentioned Only Skills
@@ -1649,17 +1790,22 @@
           tag.innerHTML = '<div class="tag-dot"></div>' + s + '<span class="skill-badge-sub">LISTED ONLY</span>';
           mentionedEl.appendChild(tag);
         });
-      } else {
+      } else if (provenKeys.length > 0) {
         mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">All matched skills are proven with project evidence!</span>';
+      } else {
+        mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No additional keyword-only skills recorded</span>';
       }
 
       // 3. Missing Skills
       var missingEl = document.getElementById('missingSkills');
       missingEl.innerHTML = '';
       var gap = nlp.skill_gap_analysis || {};
-      var missing = nlp.missing_required || gap.missing_skills || [];
-      missing.forEach(function(s) { missingEl.appendChild(makeTag(s, 'missing')); });
-      if (!missing.length) missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing skills! Candidate satisfies all required competencies.</span>';
+      var missing = nlp.missing_skills || nlp.missing_required || gap.missing_skills || [];
+      if (missing && missing.length > 0) {
+        missing.forEach(function(s) { missingEl.appendChild(makeTag(s, 'missing')); });
+      } else {
+        missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing skills! Candidate satisfies all required competencies.</span>';
+      }
 
       // 4. Semantic Evidence Cards (Legacy)
       var evSection = document.getElementById('semanticEvidenceSection');
