@@ -341,6 +341,11 @@ def calculate_total_experience(text: str) -> dict:
 
     tenure_range = [years_min, years_max]
 
+    # Detect if all dated experience came strictly from internship/training sections
+    matched_sections = set(d.get("section") for d in matched_date_details if isinstance(d, dict))
+    has_fulltime_exp = any(s in ("EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY") for s in matched_sections)
+    is_internship_only = bool(matched_sections and not has_fulltime_exp and any(s in ("INTERNSHIP", "TRAINING") for s in matched_sections))
+
     if final_years > 0:
         return {
             "years": final_years,
@@ -350,6 +355,7 @@ def calculate_total_experience(text: str) -> dict:
             "tenure_range_years": tenure_range,
             "source": "calculated",
             "year_only_dates": year_only_dates,
+            "is_internship_only": is_internship_only,
             "date_strings": matched_date_strings,
             "date_details": matched_date_details
         }
@@ -364,6 +370,7 @@ def calculate_total_experience(text: str) -> dict:
             "tenure_range_years": [exp_r, exp_r],
             "source": "claimed",
             "year_only_dates": False,
+            "is_internship_only": False,
             "date_strings": [explicit_match.group(0).strip()] if explicit_match else [],
             "date_details": [{"date": explicit_match.group(0).strip(), "section": "CLAIMED"}] if explicit_match else []
         }
@@ -375,6 +382,7 @@ def calculate_total_experience(text: str) -> dict:
         "tenure_range_years": [0.0, 0.0],
         "source": "none",
         "year_only_dates": False,
+        "is_internship_only": False,
         "date_strings": [],
         "date_details": []
     }
