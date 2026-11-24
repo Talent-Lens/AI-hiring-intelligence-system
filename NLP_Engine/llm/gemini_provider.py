@@ -99,7 +99,7 @@ class GeminiProvider(LLMProvider):
 
         # Handle Model Not Found (404)
         if response.status_code == 404 or "not found" in response.text.lower():
-            raise ModelNotFound(f"Gemini model '{model_name}' not found: {response.text}", model=model_name, provider=self.name)
+            raise ModelNotFound(f"Gemini model '{model}' not found: {response.text}", model=model, provider=self.name)
 
         # Handle 5xx
         if response.status_code >= 500:

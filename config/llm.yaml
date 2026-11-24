@@ -15,8 +15,8 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta
     # Set your Gemini model ID from your Google AI Studio model list (run `python scripts/list_models.py`)
     # Do not hard-code retired models. Inspect available models and set your active model ID below:
-    extraction_model: "YOUR_GEMINI_MODEL" # Set from your AI Studio model list
-    evaluation_model: "YOUR_GEMINI_MODEL" # Set from your AI Studio model list
+    extraction_model: "gemini-2.5-flash"
+    evaluation_model: "gemini-2.5-flash"
     max_output_tokens: 4096
     # Verified free tier baseline limits:
     # Deprecated models excluded: gemini-1.5-flash-8b, gemini-1.5-pro (deprecated on free tier)
@@ -30,8 +30,9 @@ providers:
   fallback:
     name: groq
     base_url: https://api.groq.com/openai/v1
-    extraction_model: llama-3.1-8b-instant
-    evaluation_model: llama-3.3-70b-versatile
+    # Updated to active Groq free tier model roster (llama-3.1/3.3 retired from free tier)
+    extraction_model: "qwen/qwen3.8-27b"
+    evaluation_model: "openai/gpt-oss-120b"
     max_output_tokens: 4096
     # Verified free tier baseline limits:
     rate_limits:
