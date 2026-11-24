@@ -11,7 +11,9 @@ from NLP_Engine.skill_extractor import classify_skills_by_section
 from NLP_Engine.evidence_mapper import extract_semantic_evidence
 from NLP_Engine.skill_db import MASTER_SKILLS
 from NLP_Engine.experience_extractor import extract_required_experience
+from NLP_Engine.jd.jd_profile import CONCEPT_PHRASES
 SOFT_SKILLS = MASTER_SKILLS["soft_skills"]
+CONCEPT_SKILLS = set(s.lower().strip() for s in CONCEPT_PHRASES)
 
 logger = logging.getLogger(__name__)
 
@@ -122,15 +124,29 @@ def match_resume_to_job(
     resume_text = resume_data["text"]
     resume_skills = set(normalize_skills(resume_data["skills"]))
 
+    scoring_cfg = load_scoring_config()
+    legacy_include_concepts = scoring_cfg.get("legacy_include_concepts", False)
+
+    if not legacy_include_concepts:
+        # Exclude high-level architecture/concept phrases from rule score and penalties
+        rule_skill_weights = {
+            s: w for s, w in skill_weights.items()
+            if s.lower().strip() not in CONCEPT_SKILLS
+        }
+        rule_required_skills = set(normalize_skills(rule_skill_weights))
+    else:
+        rule_skill_weights = skill_weights
+        rule_required_skills = required_skills
+
     # 1️⃣ Rule Score
-    rule_score, matched_required, missing_required, semantic_skill_matches, skill_coverage = compute_rule_score(
-        required_skills,
+    rule_score, matched_rule, missing_rule, semantic_skill_matches, rule_coverage = compute_rule_score(
+        rule_required_skills,
         resume_skills,
-        skill_weights,
+        rule_skill_weights,
     )
 
     # Concrete skill count check (threshold from config/scoring.yaml)
-    concrete_skills = [s for s in skill_weights if s not in SOFT_SKILLS]
+    concrete_skills = [s for s in rule_skill_weights if s not in SOFT_SKILLS]
     concrete_skill_count = len(concrete_skills)
     rule_score_applicable = (concrete_skill_count >= MIN_CONCRETE_SKILLS)
 
@@ -149,9 +165,9 @@ def match_resume_to_job(
     else:
         rule_score_display = f"{int(round(rule_score, 2) * 100)}%"
         rule_score_note = "Applicable"
-        if len(skill_weights) >= 15:
+        if len(rule_skill_weights) >= 15:
             semantic_weight, rule_weight = 0.25, 0.75
-        elif len(skill_weights) >= 8:
+        elif len(rule_skill_weights) >= 8:
             semantic_weight, rule_weight = 0.35, 0.65
         else:
             semantic_weight, rule_weight = 0.50, 0.50
@@ -160,16 +176,27 @@ def match_resume_to_job(
     if round(semantic_weight + rule_weight, 2) != 1.0:
         raise ValueError("semantic_weight + rule_weight must equal 1.0")
 
+    # Keep concepts visible elsewhere (display lists, insights, full coverage)
+    matched_required = set(normalize_skills(skill_weights)).intersection(resume_skills)
+    missing_required = set(normalize_skills(skill_weights)).difference(resume_skills)
+    for req_s, res_s in semantic_skill_matches.items():
+        matched_required.add(req_s)
+        missing_required.discard(req_s)
+    skill_coverage = len(matched_required) / len(skill_weights) if skill_weights else 0.0
+
+    matched_required = list(matched_required)
+    missing_required = list(missing_required)
+
     # Classified Skills & Evidence Mapping
     categorized_skills = classify_skills_by_section(resume_text, required_skills, semantic_skill_matches)
     semantic_evidence = extract_semantic_evidence(job_text, resume_text)
     skill_gap = {
-    "matched_skills": matched_required,
-    "missing_skills": missing_required,
-    "critical_skill_gaps": [s for s in missing_required if job_data["skill_weights"].get(s, 0) >= 3],
-    "moderate_skill_gaps": [s for s in missing_required if 2 <= job_data["skill_weights"].get(s, 0) < 3],
-    "minor_skill_gaps": [s for s in missing_required if job_data["skill_weights"].get(s, 0) < 2],
-}
+        "matched_skills": matched_required,
+        "missing_skills": missing_required,
+        "critical_skill_gaps": [s for s in missing_required if job_data["skill_weights"].get(s, 0) >= 3],
+        "moderate_skill_gaps": [s for s in missing_required if 2 <= job_data["skill_weights"].get(s, 0) < 3],
+        "minor_skill_gaps": [s for s in missing_required if job_data["skill_weights"].get(s, 0) < 2],
+    }
 
     # 2️⃣ Semantic Score
     semantic_score = float(max(0.0, min(1.0, compute_semantic_score(job_text, resume_text))))
@@ -206,12 +233,12 @@ def match_resume_to_job(
 
     # ---------------- MANDATORY SKILL LOGIC ----------------
     mandatory_skills = [
-        skill for skill, weight in job_data["skill_weights"].items()
+        skill for skill, weight in rule_skill_weights.items()
         if weight == 3
     ]
 
     mandatory_missing = [
-        skill for skill in missing_required
+        skill for skill in missing_rule
         if skill in mandatory_skills
     ]
 

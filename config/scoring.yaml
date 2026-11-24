@@ -4,6 +4,7 @@
 
 scoring_version: "1.0.0"
 unverified_claim_policy: "zero_credit" # "zero_credit" (default) or "ladder"
+legacy_include_concepts: false # default false: legacy matcher uses only tool/technology skills for rule score and penalties
 
 thresholds:
   min_concrete_skills_for_rule_score: 4 # starting value
