@@ -20,18 +20,7 @@ from NLP_Engine.llm.schemas import ResumeAssessment
 
 PROMPT_PATH = ROOT_DIR / "prompts" / "resume_assessment_v1.txt"
 
-def export_prompt(resume_path: str, jd_path: str, out_path: str):
-    r_path = Path(resume_path)
-    j_path = Path(jd_path)
-    o_path = Path(out_path)
-
-    if not r_path.exists():
-        print(f"Error: Resume file '{resume_path}' does not exist.")
-        sys.exit(1)
-    if not j_path.exists():
-        print(f"Error: JD file '{jd_path}' does not exist.")
-        sys.exit(1)
-
+def export_single_prompt(r_path: Path, j_path: Path, o_path: Path):
     # 1. Extract and redact resume
     raw_resume = extract_text_from_file(str(r_path))
     embedded_urls = extract_hyperlinks_from_file(str(r_path))
@@ -106,6 +95,32 @@ def export_prompt(resume_path: str, jd_path: str, out_path: str):
     o_path.parent.mkdir(parents=True, exist_ok=True)
     o_path.write_text(content, encoding="utf-8")
     print(f"Successfully generated paste-ready prompt dump ({len(content)} chars) -> {o_path}")
+
+
+def export_prompt(resume_path: str, jd_path: str, out_path: str):
+    r_path = Path(resume_path)
+    j_path = Path(jd_path)
+    o_path = Path(out_path)
+
+    if not r_path.exists():
+        print(f"Error: Resume file or folder '{resume_path}' does not exist.")
+        sys.exit(1)
+    if not j_path.exists():
+        print(f"Error: JD file '{jd_path}' does not exist.")
+        sys.exit(1)
+
+    if r_path.is_dir():
+        o_path.mkdir(parents=True, exist_ok=True)
+        valid_exts = {".pdf", ".docx", ".txt"}
+        files = sorted([f for f in r_path.iterdir() if f.suffix.lower() in valid_exts])
+        if not files:
+            print(f"No resume files found in directory '{resume_path}'.")
+            return
+        for f in files:
+            target_out = o_path / f"{f.stem}_prompt.txt"
+            export_single_prompt(f, j_path, target_out)
+    else:
+        export_single_prompt(r_path, j_path, o_path)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Export paste-ready prompt dump for manual testing")

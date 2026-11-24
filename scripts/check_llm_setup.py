@@ -257,6 +257,22 @@ def run_setup_check():
     # -------------------------------------------------------------------------
     print("\n[6. Provider Connectivity & Gating Verdict]")
     if missing_items:
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        prereq_file = ROOT_DIR / "verification" / f"live_prereq_{ts}.txt"
+        prereq_file.parent.mkdir(parents=True, exist_ok=True)
+        report_text = (
+            f"LIVE LLM VALIDATION PREREQUISITES: FAILED\n"
+            f"Timestamp: {ts}\n"
+            f"Status: PENDING\n\n"
+            f"Missing Prerequisites:\n"
+            + "\n".join(f"- {item}" for item in missing_items)
+            + "\n\nInstructions to unblock:\n"
+            "- Add .env in repository root with valid GEMINI_API_KEY and GROQ_API_KEY.\n"
+            "- Ensure model names in config/llm.yaml exist and are not placeholders.\n"
+            "- Ensure data/sample_jds/hackerrank_real.txt exists.\n"
+        )
+        prereq_file.write_text(report_text, encoding="utf-8")
+        print(f"  * Wrote prerequisite report -> {prereq_file}")
         print(f"  * Skipped test calls because required items are missing: {', '.join(missing_items)}")
         print("\n" + "=" * 80)
         print(f"[STOPPED] Setup check failed. Missing prerequisite(s): {', '.join(missing_items)}.")
