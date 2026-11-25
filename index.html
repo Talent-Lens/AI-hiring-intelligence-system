@@ -2623,8 +2623,8 @@
         sessionInterviews.unshift(d);
         document.getElementById('inviteResultBox').style.display = 'block';
         document.getElementById('inviteStatusLine').textContent = d.email_sent
-          ? ('Invitation emailed via ' + d.email_provider + ' (Deadline: ' + d.deadline_iso + ')')
-          : ('Invite link ready (Email not configured: copy link below to test)');
+          ? ('Email SENT via ' + (d.email_provider || 'smtp').toUpperCase() + ' to ' + (document.getElementById('inviteCandEmail').value.trim() || 'candidate') + ' (Due: ' + d.deadline_iso + ')')
+          : ('Invite link ready (Email not sent: ' + (d.email_error || 'not configured') + ')');
         document.getElementById('inviteGeneratedUrl').value = d.invite_url;
         var mailtoEl = document.getElementById('inviteMailtoLink');
         if (mailtoEl) {
@@ -2756,22 +2756,36 @@
       var box = document.getElementById('interviewHubList');
       if (!box) return;
       if (!sessionInterviews || sessionInterviews.length === 0) {
-        box.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted);padding:14px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;">No interview invitations sent in this session yet. Inspect a candidate in Step 2 and click "Invite to AI Interview".</div>';
+        box.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted);padding:14px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;">No interview invitations sent in this session yet. Inspect a candidate in Step 2 and click "Invite to AI Interview", or check multiple candidates and click "Invite Selected".</div>';
         return;
       }
-      box.innerHTML = '';
+      // Deduplicate by candidate_email / candidate_name, keeping the latest invite per candidate
+      var seenCand = new Set();
+      var deduped = [];
       sessionInterviews.forEach(function(iv) {
+        var key = ((iv.candidate_email || '') + '|' + (iv.candidate_name || '')).toLowerCase();
+        if (!seenCand.has(key)) {
+          seenCand.add(key);
+          deduped.push(iv);
+        }
+      });
+
+      box.innerHTML = '';
+      deduped.forEach(function(iv) {
         var card = document.createElement('div');
         card.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;';
         var statusCol = iv.status === 'completed' ? 'var(--success)' : 'var(--accent)';
         var url = iv.invite_url || (window.location.origin + '/?interview=' + iv.token);
+        var mailBadge = iv.email_sent
+          ? '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);margin-left:8px;">• Email Sent</span>'
+          : '';
         var reviewBtn = iv.status === 'completed'
           ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">View Score &amp; Analysis →</button>'
           : '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);padding:4px 8px;border:1px solid var(--border);border-radius:6px;">Awaiting Candidate</span>' +
-            '<button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;" onclick="navigator.clipboard && navigator.clipboard.writeText(\'' + url + '\')">Copy Candidate Link</button>';
+            '<button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;" onclick="var b=this;navigator.clipboard&&navigator.clipboard.writeText(\'' + url + '\');b.textContent=\'Copied!\';setTimeout(function(){b.textContent=\'Copy Candidate Link\';},1500);">Copy Candidate Link</button>';
         card.innerHTML =
           '<div>' +
-            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span></div>' +
+            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span>' + mailBadge + '</div>' +
             '<div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);">' + (iv.candidate_email || 'No email') + ' • ' + ((iv.questions || []).length) + ' questions • Due: ' + (iv.deadline_iso || '—') + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;align-items:center;">' + reviewBtn + '</div>';
