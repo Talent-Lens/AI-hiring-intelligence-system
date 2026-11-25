@@ -251,6 +251,7 @@ def process_resumes(
             **match_result,
             "legacy_final_score": legacy_score,
             "total_experience": resume_data.get("total_experience", 0),
+            "candidate_email": resume_data.get("candidate_email"),
             "skill_gap_analysis": skill_gap,
             "candidate_insights": insights
         }

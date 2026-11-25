@@ -267,6 +267,7 @@ class JobService:
         res = copy.deepcopy(cand_result)
         res["display_name"] = f"Candidate {blind_id.replace('cand_', '')}"
         res["filename"] = f"{blind_id}.pdf"
+        res["candidate_email"] = None
         
         # Clean within decision object if present
         if "decision" in res:

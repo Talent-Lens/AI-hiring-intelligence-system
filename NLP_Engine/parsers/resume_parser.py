@@ -6,6 +6,7 @@ from NLP_Engine.experience_extractor import calculate_total_experience, split_re
 from typing import Optional, Dict
 import re
 from NLP_Engine.skill_synonyms import expand_with_domain_bridge
+from NLP_Engine.core.pii_redactor import EMAIL_REGEX
 
 
 def _extract_projects(text: str, sections: Dict[str, str]) -> Optional[str]:
@@ -39,6 +40,9 @@ def parse_resume(file_path: str, required_skills):
     total_experience = experience_result["years"]
     experience_source = experience_result["source"]
 
+    email_match = EMAIL_REGEX.search(text or "")
+    candidate_email = email_match.group(0).strip() if email_match else None
+
     return {
         "text": text,
         "skills": list(skills),
@@ -46,4 +50,5 @@ def parse_resume(file_path: str, required_skills):
         "total_experience": total_experience,
         "experience_source": experience_source,
         "projects": _extract_projects(text, sections),
+        "candidate_email": candidate_email,
     }

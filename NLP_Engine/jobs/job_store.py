@@ -77,6 +77,28 @@ class JobStore:
                     details_json TEXT
                 )
             """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS interviews (
+                    token TEXT PRIMARY KEY,
+                    job_id TEXT,
+                    candidate_id TEXT,
+                    candidate_name TEXT,
+                    candidate_email TEXT,
+                    role_title TEXT,
+                    jd_text TEXT,
+                    questions_json TEXT NOT NULL,
+                    deadline_iso TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    nlp_snapshot_json TEXT,
+                    responses_json TEXT,
+                    cv_metrics_json TEXT,
+                    final_verdict_json TEXT,
+                    recruiter_decision TEXT,
+                    recruiter_notes TEXT,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT
+                )
+            """)
             conn.commit()
 
     def create_job(self, job_id: str, title: str, jd_text: str, hiring_brief: Optional[dict], total_resumes: int, criteria: list, blind_mode: bool = False):
@@ -229,3 +251,131 @@ class JobStore:
         with self._get_conn() as conn:
             row = conn.execute("SELECT rubric_json FROM rubric_templates WHERE name = ?", (name,)).fetchone()
             return json.loads(row["rubric_json"]) if row else None
+
+    @staticmethod
+    def _hydrate_interview_row(row: sqlite3.Row) -> dict:
+        d = dict(row)
+        for j_col, out_key in [
+            ("questions_json", "questions"),
+            ("nlp_snapshot_json", "nlp_snapshot"),
+            ("responses_json", "responses"),
+            ("cv_metrics_json", "cv_metrics"),
+            ("final_verdict_json", "final_verdict"),
+        ]:
+            if d.get(j_col):
+                try:
+                    d[out_key] = json.loads(d[j_col])
+                except Exception:
+                    d[out_key] = None
+            else:
+                d[out_key] = None
+        return d
+
+    def create_interview(
+        self,
+        token: str,
+        job_id: Optional[str],
+        candidate_id: str,
+        candidate_name: str,
+        candidate_email: Optional[str],
+        role_title: str,
+        jd_text: str,
+        questions: list,
+        deadline_iso: str,
+        nlp_snapshot: Optional[dict] = None,
+    ) -> dict:
+        """Creates and persists a unique async AI interview invitation."""
+        now = datetime.now().isoformat()
+        with self._get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO interviews (
+                    token, job_id, candidate_id, candidate_name, candidate_email,
+                    role_title, jd_text, questions_json, deadline_iso, status,
+                    nlp_snapshot_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    token,
+                    job_id,
+                    candidate_id,
+                    candidate_name,
+                    candidate_email,
+                    role_title,
+                    jd_text,
+                    json.dumps(questions),
+                    deadline_iso,
+                    "invited",
+                    json.dumps(nlp_snapshot) if nlp_snapshot else None,
+                    now,
+                ),
+            )
+            conn.commit()
+        return self.get_interview_by_token(token)
+
+    def get_interview_by_token(self, token: str) -> Optional[dict]:
+        """Fetches an interview record by its unique invitation token."""
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM interviews WHERE token = ?", (token,)).fetchone()
+            return self._hydrate_interview_row(row) if row else None
+
+    def list_interviews_for_job(self, job_id: str) -> List[dict]:
+        """Lists all interview invitations/submissions associated with a job_id."""
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM interviews WHERE job_id = ? ORDER BY created_at DESC",
+                (job_id,),
+            ).fetchall()
+            return [self._hydrate_interview_row(r) for r in rows]
+
+    def mark_interview_started(self, token: str) -> None:
+        with self._get_conn() as conn:
+            conn.execute(
+                "UPDATE interviews SET status = 'in_progress' WHERE token = ? AND status = 'invited'",
+                (token,),
+            )
+            conn.commit()
+
+    def save_interview_submission(
+        self,
+        token: str,
+        responses: list,
+        cv_metrics: dict,
+        final_verdict: dict,
+    ) -> Optional[dict]:
+        """Saves candidate responses, CV metrics, and final verdict, marking interview completed."""
+        now = datetime.now().isoformat()
+        with self._get_conn() as conn:
+            conn.execute(
+                """
+                UPDATE interviews
+                SET status = 'completed',
+                    responses_json = ?,
+                    cv_metrics_json = ?,
+                    final_verdict_json = ?,
+                    completed_at = ?
+                WHERE token = ?
+                """,
+                (
+                    json.dumps(responses),
+                    json.dumps(cv_metrics),
+                    json.dumps(final_verdict),
+                    now,
+                    token,
+                ),
+            )
+            conn.commit()
+        return self.get_interview_by_token(token)
+
+    def save_recruiter_interview_decision(
+        self, token: str, decision: str, notes: str = ""
+    ) -> Optional[dict]:
+        """Records the recruiter's final Proceed / Hold / Reject decision on a completed interview."""
+        with self._get_conn() as conn:
+            conn.execute(
+                "UPDATE interviews SET recruiter_decision = ?, recruiter_notes = ? WHERE token = ?",
+                (decision, notes, token),
+            )
+            conn.commit()
+        return self.get_interview_by_token(token)
