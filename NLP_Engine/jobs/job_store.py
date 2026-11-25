@@ -329,6 +329,15 @@ class JobStore:
             ).fetchall()
             return [self._hydrate_interview_row(r) for r in rows]
 
+    def list_all_interviews(self, limit: int = 50) -> List[dict]:
+        """Lists recent interview invitations and completed submissions across all jobs."""
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM interviews ORDER BY created_at DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [self._hydrate_interview_row(r) for r in rows]
+
     def mark_interview_started(self, token: str) -> None:
         with self._get_conn() as conn:
             conn.execute(

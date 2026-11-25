@@ -124,20 +124,19 @@ def transcribe_audio_file(file_path_or_bytes, fallback_text=""):
             except Exception as sr_err:
                 print(f"[CV_Engine Speech STT] SpeechRecognition engine notice: {sr_err}")
 
-    # Determine final transcript text while preserving recorded speech content:
-    # If live browser speech recognition captured fallback_text (what the user spoke & saw live on screen),
-    # prioritize fallback_text to prevent the recorded speech content from changing on results page.
-    if clean_fallback and len(clean_fallback) >= 5:
-        transcript_text = clean_fallback
-        transcription_accuracy = 99.4
-        print("[CV_Engine Speech STT] Preserved exact candidate spoken transcript.")
-    elif whisper_transcript and len(whisper_transcript) >= 3:
+    # Prioritize OpenAI Whisper high-accuracy transcript when available;
+    # fall back to Google STT or live browser Web Speech API transcript.
+    if whisper_transcript and len(whisper_transcript) >= 3:
         transcript_text = whisper_transcript
         transcription_accuracy = 98.8
         print("[CV_Engine Speech STT] Selected OpenAI Whisper high-accuracy transcript.")
     elif google_transcript:
         transcript_text = google_transcript
         transcription_accuracy = 99.1
+    elif clean_fallback and len(clean_fallback) >= 3:
+        transcript_text = clean_fallback
+        transcription_accuracy = 96.0
+        print("[CV_Engine Speech STT] Used browser Web Speech fallback transcript.")
     else:
         transcript_text = clean_fallback
 

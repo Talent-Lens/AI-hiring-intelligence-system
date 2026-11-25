@@ -500,6 +500,12 @@ async def create_interview_invite_endpoint(request: Request):
     }
 
 
+@app.get("/interviews/all")
+async def list_all_interviews_endpoint():
+    items = job_service.store.list_all_interviews(limit=50)
+    return {"interviews": items}
+
+
 @app.get("/interviews/job/{job_id}")
 async def list_job_interviews_endpoint(job_id: str):
     items = job_service.store.list_interviews_for_job(job_id)

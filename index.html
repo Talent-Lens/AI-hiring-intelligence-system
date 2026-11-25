@@ -393,7 +393,10 @@
 
     <!-- STEP 1: Upload -->
     <div class="panel active" id="panel-1">
-      <div class="panel-tag">Step 01 / Resume Analysis</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+        <div class="panel-tag" style="margin-bottom:0;">Step 01 / Resume Analysis</div>
+        <button type="button" class="btn btn-secondary" onclick="openStep3InterviewHub(true)" style="padding:6px 12px;font-size:0.72rem;border-color:rgba(182,255,59,0.45);color:var(--accent);">Recruiter Interview Portal (Past Candidates) →</button>
+      </div>
       <h2>Upload your resume</h2>
       <p class="panel-desc">We'll match your profile against the job description using NLP scoring.</p>
 
@@ -2317,20 +2320,22 @@
         }
       }
 
-      // 2. Start MediaRecorder for dedicated audio stream
+      // 2. Start MediaRecorder (record full video+audio in proctored portal mode, audio-only otherwise)
       recordedAudioChunks = [];
       if (stream && stream.getAudioTracks().length > 0) {
         try {
-          var audioStream = new MediaStream(stream.getAudioTracks());
-          var mimeType = 'audio/webm';
-          if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          var recStream = portalToken ? stream : new MediaStream(stream.getAudioTracks());
+          var mimeType = portalToken ? 'video/webm' : 'audio/webm';
+          if (portalToken && MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+            mimeType = 'video/webm;codecs=vp8,opus';
+          } else if (!portalToken && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
             mimeType = 'audio/webm;codecs=opus';
           } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
             mimeType = 'audio/mp4';
           } else if (MediaRecorder.isTypeSupported('audio/ogg')) {
             mimeType = 'audio/ogg';
           }
-          mediaRecorder = new MediaRecorder(audioStream, { mimeType: mimeType });
+          mediaRecorder = new MediaRecorder(recStream, { mimeType: mimeType });
           mediaRecorder.ondataavailable = function(e) {
             if (e.data && e.data.size > 0) recordedAudioChunks.push(e.data);
           };
@@ -2394,14 +2399,18 @@
             var pMime = (mediaRecorder && mediaRecorder.mimeType) ? mediaRecorder.mimeType : 'video/webm';
             portalVideoBlobs[portalCurrentQ] = new Blob(recordedAudioChunks, { type: pMime });
           }
+          liveSpokenTranscript = '';
+          recordedAudioChunks = [];
           document.getElementById('camStatus').classList.remove('show');
           document.getElementById('timerDisplay').classList.remove('show');
-          document.getElementById('step2Loading').classList.remove('show');
           if (portalCurrentQ + 1 < portalQuestions.length) {
+            document.getElementById('step2Loading').classList.remove('show');
             portalCurrentQ += 1;
             document.getElementById('recordBtn').style.display = 'inline-flex';
             renderPortalQuestion();
           } else {
+            document.getElementById('step2Loading').innerHTML = '<div class="spinner"></div> Submitting &amp; analyzing your complete interview... Please wait.';
+            document.getElementById('step2Loading').classList.add('show');
             await submitFullPortalInterview(false);
           }
           return;
@@ -2763,16 +2772,18 @@
       btn.textContent = 'Generate & Send All Invites';
     }
 
-    function openStep3InterviewHub() {
+    function openStep3InterviewHub(loadAll) {
       goToStep(3);
-      refreshInterviewHub();
+      refreshInterviewHub(!!loadAll);
     }
 
-    async function refreshInterviewHub() {
+    async function refreshInterviewHub(loadAll) {
       BASE = getApiBase();
-      var jobId = currentJobId || 'direct_session';
+      var url = (loadAll || !currentJobId)
+        ? (BASE + '/interviews/all')
+        : (BASE + '/interviews/job/' + encodeURIComponent(currentJobId));
       try {
-        var res = await fetch(BASE + '/interviews/job/' + encodeURIComponent(jobId));
+        var res = await fetch(url);
         if (res.ok) {
           var d = await res.json();
           if (d.interviews && d.interviews.length > 0) {
@@ -2810,13 +2821,16 @@
         var mailBadge = iv.email_sent
           ? '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--success);margin-left:8px;">• Email Sent</span>'
           : '';
+        var scoreBadge = (iv.status === 'completed' && iv.final_verdict && iv.final_verdict.final_hiring_score !== undefined)
+          ? '<span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700;color:var(--accent);margin-left:8px;">Score: ' + Math.round(iv.final_verdict.final_hiring_score) + '/100</span>'
+          : '';
         var reviewBtn = iv.status === 'completed'
           ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">View Score &amp; Analysis →</button>'
           : '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);padding:4px 8px;border:1px solid var(--border);border-radius:6px;">Awaiting Candidate</span>' +
             '<button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;" onclick="var b=this;navigator.clipboard&&navigator.clipboard.writeText(\'' + url + '\');b.textContent=\'Copied!\';setTimeout(function(){b.textContent=\'Copy Candidate Link\';},1500);">Copy Candidate Link</button>';
         card.innerHTML =
           '<div>' +
-            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span>' + mailBadge + '</div>' +
+            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span>' + scoreBadge + mailBadge + '</div>' +
             '<div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);">' + (iv.candidate_email || 'No email') + ' • ' + ((iv.questions || []).length) + ' questions • Due: ' + (iv.deadline_iso || '—') + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;align-items:center;">' + reviewBtn + '</div>';
@@ -3047,16 +3061,29 @@
       portalVideoBlobs.forEach(function(blob, idx) {
         if (blob) fd.append('video_q' + (idx + 1), blob, 'q' + (idx + 1) + '.webm');
       });
-      var res = await fetch(BASE + '/interviews/' + encodeURIComponent(portalToken) + '/submit', {
-        method: 'POST',
-        body: fd
-      });
-      if (res.ok) {
-        if (stream) stream.getTracks().forEach(function(t) { t.stop(); });
-        document.getElementById('candidatePortalStage').style.display = 'none';
-        document.getElementById('candidatePortalDone').style.display = 'block';
-      } else {
-        alert('Error submitting interview. Please try again.');
+      try {
+        var res = await fetch(BASE + '/interviews/' + encodeURIComponent(portalToken) + '/submit', {
+          method: 'POST',
+          body: fd
+        });
+        document.getElementById('step2Loading').classList.remove('show');
+        if (res.ok) {
+          portalEntered = false;
+          if (stream) { stream.getTracks().forEach(function(t) { t.stop(); }); stream = null; }
+          document.getElementById('portalQuestionArea').style.display = 'none';
+          document.getElementById('candidatePortalStage').style.display = 'none';
+          var doneEl = document.getElementById('candidatePortalDone');
+          if (doneEl) {
+            doneEl.style.display = 'block';
+            doneEl.scrollIntoView({ behavior: 'smooth' });
+          }
+        } else {
+          var errTxt = await res.text();
+          showError(document.getElementById('step2Error'), 'Submission failed (' + res.status + '): ' + errTxt.slice(0, 160));
+        }
+      } catch (subErr) {
+        document.getElementById('step2Loading').classList.remove('show');
+        showError(document.getElementById('step2Error'), 'Network error submitting interview: ' + subErr.message);
       }
     }
 
