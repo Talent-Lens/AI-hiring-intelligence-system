@@ -8,6 +8,9 @@ import os
 import random
 import hashlib
 from typing import List, Optional
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from CV_Engine.main import analyze_camera
 from CV_Engine.audio_transcriber import transcribe_audio_file
