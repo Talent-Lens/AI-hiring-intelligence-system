@@ -2,6 +2,7 @@ import os
 import re
 import json
 import yaml
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 
@@ -122,6 +123,7 @@ def process_resumes(
             use_llm = False
 
     parse_failures = []
+    prepared_items = []
     for idx, file_path in enumerate(resume_files):
         try:
             resume_data = parse_resume(
@@ -149,91 +151,16 @@ def process_resumes(
                 year_only_dates=year_only,
                 raw_text=raw_text
             )
-
-            decision = None
-            if enable_decision:
-                if use_llm and candidate_evaluator_fn is not None and idx < max_sync:
-                    try:
-                        cand_eval = candidate_evaluator_fn(raw_text, merged_competencies, jd_profile)
-                        eval_mode = getattr(cand_eval, "engine_mode", "llm")
-                        decision = build_decision(
-                            jd_profile=jd_profile,
-                            merged_competencies=merged_competencies,
-                            candidate_evaluation=cand_eval if eval_mode != "legacy" else None,
-                            resume_facts=resume_facts,
-                            legacy_result=match_result,
-                            engine_mode=eval_mode,
-                            config=scoring_cfg
-                        )
-                    except Exception as eval_err:
-                        print(f"[NLP Engine] LLM evaluation failed for {file_path}: {eval_err}. Fallback to legacy decision.")
-                        decision = None
-
-                if decision is None:
-                    decision = build_decision(
-                        jd_profile=jd_profile,
-                        merged_competencies=merged_competencies,
-                        candidate_evaluation=None,
-                        resume_facts=resume_facts,
-                        legacy_result=match_result,
-                        engine_mode="legacy",
-                        config=scoring_cfg
-                    )
-
-                decisions.append(decision)
-
-            clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
-            legacy_score = float(match_result.get("final_score", 0.0))
-            cand_res = {
-                "filename": clean_filename,
-                **match_result,
-                "legacy_final_score": legacy_score,
-                "total_experience": resume_data.get("total_experience", 0),
-                "skill_gap_analysis": skill_gap,
-                "candidate_insights": insights
-            }
-
-            final_score_policy = str(settings_cfg.get("final_score_policy", "auto")).lower()
-            promoted = is_fit_score_promoted()
-
-            if enable_decision and decision is not None:
-                cand_res["decision"] = decision.model_dump()
-                fit_score = float(decision.fit_score)
-                cand_res["fit_score"] = fit_score
-                cand_res["nlp_tier"] = decision.recommendation.value
-                cand_res["nlp_confidence_label"] = getattr(decision, "confidence_label", "medium")
-
-                eval_mode = getattr(decision, "engine_mode", "legacy")
-                if eval_mode == "legacy":
-                    score_src = "legacy"
-                    resolved_score = legacy_score
-                elif final_score_policy == "fit":
-                    score_src = "fit_score"
-                    resolved_score = round(fit_score / 100.0, 4)
-                elif final_score_policy == "legacy":
-                    score_src = "legacy"
-                    resolved_score = legacy_score
-                else:  # "auto"
-                    if promoted:
-                        score_src = "fit_score"
-                        resolved_score = round(fit_score / 100.0, 4)
-                    else:
-                        score_src = "legacy"
-                        resolved_score = legacy_score
-
-                cand_res["score_source"] = score_src
-                cand_res["final_score"] = resolved_score
-
-                # Addendum B4: match_category derived from tier when final_score comes from fit_score
-                if score_src == "fit_score":
-                    tier_val = decision.recommendation.value
-                    cand_res["match_category"] = TIER_TO_MATCH_CATEGORY.get(tier_val, cand_res.get("match_category", "Moderate Match"))
-            else:
-                cand_res["fit_score"] = round(legacy_score * 100.0, 2)
-                cand_res["score_source"] = "legacy"
-                cand_res["final_score"] = legacy_score
-
-            results.append(cand_res)
+            prepared_items.append({
+                "idx": idx,
+                "file_path": file_path,
+                "resume_data": resume_data,
+                "raw_text": raw_text,
+                "match_result": match_result,
+                "skill_gap": skill_gap,
+                "insights": insights,
+                "resume_facts": resume_facts,
+            })
 
         except UnsupportedFileType as uft:
             clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
@@ -256,6 +183,119 @@ def process_resumes(
             print(f"Error processing {file_path}")
             traceback.print_exc()
             continue
+
+    # Run LLM evaluations concurrently for eligible resumes
+    llm_eval_map = {}
+    if enable_decision and use_llm and candidate_evaluator_fn is not None:
+        llm_targets = [it for it in prepared_items if it["idx"] < max_sync]
+        if len(llm_targets) > 1:
+            def _run_llm(it):
+                return it["idx"], candidate_evaluator_fn(it["raw_text"], merged_competencies, jd_profile)
+
+            with ThreadPoolExecutor(max_workers=min(4, len(llm_targets))) as pool_exec:
+                futures = {pool_exec.submit(_run_llm, it): it for it in llm_targets}
+                for fut, it in futures.items():
+                    try:
+                        r_idx, cand_eval = fut.result()
+                        llm_eval_map[r_idx] = cand_eval
+                    except Exception as eval_err:
+                        print(f"[NLP Engine] LLM evaluation failed for {it['file_path']}: {eval_err}. Fallback to legacy decision.")
+        elif len(llm_targets) == 1:
+            it = llm_targets[0]
+            try:
+                llm_eval_map[it["idx"]] = candidate_evaluator_fn(it["raw_text"], merged_competencies, jd_profile)
+            except Exception as eval_err:
+                print(f"[NLP Engine] LLM evaluation failed for {it['file_path']}: {eval_err}. Fallback to legacy decision.")
+
+    for it in prepared_items:
+        idx = it["idx"]
+        file_path = it["file_path"]
+        resume_data = it["resume_data"]
+        match_result = it["match_result"]
+        skill_gap = it["skill_gap"]
+        insights = it["insights"]
+        resume_facts = it["resume_facts"]
+
+        decision = None
+        if enable_decision:
+            cand_eval = llm_eval_map.get(idx)
+            if cand_eval is not None:
+                eval_mode = getattr(cand_eval, "engine_mode", "llm")
+                decision = build_decision(
+                    jd_profile=jd_profile,
+                    merged_competencies=merged_competencies,
+                    candidate_evaluation=cand_eval if eval_mode != "legacy" else None,
+                    resume_facts=resume_facts,
+                    legacy_result=match_result,
+                    engine_mode=eval_mode,
+                    config=scoring_cfg
+                )
+
+            if decision is None:
+                decision = build_decision(
+                    jd_profile=jd_profile,
+                    merged_competencies=merged_competencies,
+                    candidate_evaluation=None,
+                    resume_facts=resume_facts,
+                    legacy_result=match_result,
+                    engine_mode="legacy",
+                    config=scoring_cfg
+                )
+
+            decisions.append(decision)
+
+        clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
+        legacy_score = float(match_result.get("final_score", 0.0))
+        cand_res = {
+            "filename": clean_filename,
+            **match_result,
+            "legacy_final_score": legacy_score,
+            "total_experience": resume_data.get("total_experience", 0),
+            "skill_gap_analysis": skill_gap,
+            "candidate_insights": insights
+        }
+
+        final_score_policy = str(settings_cfg.get("final_score_policy", "auto")).lower()
+        promoted = is_fit_score_promoted()
+
+        if enable_decision and decision is not None:
+            cand_res["decision"] = decision.model_dump()
+            fit_score = float(decision.fit_score)
+            cand_res["fit_score"] = fit_score
+            cand_res["nlp_tier"] = decision.recommendation.value
+            cand_res["nlp_confidence_label"] = getattr(decision, "confidence_label", "medium")
+
+            eval_mode = getattr(decision, "engine_mode", "legacy")
+            if eval_mode == "legacy":
+                score_src = "legacy"
+                resolved_score = legacy_score
+            elif final_score_policy == "fit":
+                score_src = "fit_score"
+                resolved_score = round(fit_score / 100.0, 4)
+            elif final_score_policy == "legacy":
+                score_src = "legacy"
+                resolved_score = legacy_score
+            else:  # "auto"
+                if promoted:
+                    score_src = "fit_score"
+                    resolved_score = round(fit_score / 100.0, 4)
+                else:
+                    score_src = "legacy"
+                    resolved_score = legacy_score
+
+            cand_res["score_source"] = score_src
+            cand_res["final_score"] = resolved_score
+
+            # Addendum B4: match_category derived from tier when final_score comes from fit_score
+            if score_src == "fit_score":
+                tier_val = decision.recommendation.value
+                cand_res["match_category"] = TIER_TO_MATCH_CATEGORY.get(tier_val, cand_res.get("match_category", "Moderate Match"))
+        else:
+            cand_res["fit_score"] = round(legacy_score * 100.0, 2)
+            cand_res["score_source"] = "legacy"
+            cand_res["final_score"] = legacy_score
+
+        results.append(cand_res)
 
     if not results:
         empty_pool = summarize_pool([], config=scoring_cfg, parse_failures=parse_failures)

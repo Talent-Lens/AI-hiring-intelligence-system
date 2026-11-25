@@ -1276,6 +1276,41 @@
       });
 
       rankedCandidatesList.forEach(function(cand) {
+        var sb = cand.decision && cand.decision.score_breakdown;
+        var perComp = sb && sb.per_competency_credit;
+
+        if (perComp && Object.keys(perComp).length > 0 && cand.score_source === 'fit_score') {
+          var covNum = 0;
+          var covDen = 0;
+          var unmetMust = 0;
+          updated.forEach(function(c) {
+            var credit = perComp[c.name] !== undefined ? Number(perComp[c.name]) : 0.0;
+            var eff = (c.importance === 'must' ? 3.0 : c.importance === 'should' ? 2.0 : 1.0) * (c.weight || 1.0);
+            covNum += credit * eff;
+            covDen += eff;
+            if (c.importance === 'must' && credit < 0.4) unmetMust++;
+          });
+          var newCov = covDen > 0 ? (covNum / covDen) : (sb.coverage || 0.5);
+          sb.coverage = Math.round(newCov * 10000) / 10000;
+
+          var depthQ = sb.depth_quality !== undefined ? Number(sb.depth_quality) : 0.7;
+          var levelF = sb.level_fit !== undefined ? Number(sb.level_fit) : 1.0;
+          var legSig = sb.legacy_signal !== undefined ? Number(sb.legacy_signal) : 0.6;
+
+          var newFit01 = Math.min(1.0, Math.max(0.0, (0.55 * newCov) + (0.20 * depthQ) + (0.15 * levelF) + (0.10 * legSig)));
+          cand.final_score = Math.round(newFit01 * 10000) / 10000;
+          cand.fit_score = Math.round(newFit01 * 10000) / 100;
+          sb.fit_score = cand.fit_score;
+
+          var newTier = cand.fit_score >= 75 ? 'advance' : cand.fit_score >= 55 ? 'consider' : cand.fit_score >= 35 ? 'hold' : 'not_a_fit';
+          if (unmetMust >= 2 && (newTier === 'advance' || newTier === 'consider')) newTier = 'hold';
+          else if (unmetMust === 1 && newTier === 'advance') newTier = 'consider';
+          cand.tier = newTier;
+          cand.nlp_tier = newTier;
+          if (cand.decision) cand.decision.recommendation = newTier;
+          return;
+        }
+
         var matched = cand.matched_skills || [];
         var matchedSet = new Set(matched.map(function(s) { return s.toLowerCase(); }));
         var scoreContrib = 0;
@@ -1406,10 +1441,10 @@
         var allLegBanner = document.getElementById('allLegacyBanner');
         if (allLegBanner) allLegBanner.style.display = allLegacy ? 'block' : 'none';
 
-        // Criteria initialization
+        // Criteria initialization (supports job_data, AI Fit score_breakdown weights, or legacy skills)
         if (data.criteria && data.criteria.length > 0) {
           renderCriteriaPanel(data.criteria);
-        } else if (data.job_data && data.job_data.skill_weights) {
+        } else if (data.job_data && data.job_data.skill_weights && Object.keys(data.job_data.skill_weights).length > 0) {
           var critList = [];
           Object.keys(data.job_data.skill_weights).forEach(function(k) {
             var w = data.job_data.skill_weights[k];
@@ -1417,18 +1452,34 @@
           });
           renderCriteriaPanel(critList);
         } else {
-          var allSkillsSet = new Set();
-          candidates.forEach(function(c) {
-            (c.matched_skills || []).forEach(function(s) { allSkillsSet.add(s); });
-            (c.missing_skills || []).forEach(function(s) { allSkillsSet.add(s); });
-            (c.missing_required || []).forEach(function(s) { allSkillsSet.add(s); });
-          });
-          if (allSkillsSet.size > 0) {
-            var derived = [];
-            allSkillsSet.forEach(function(s) {
-              derived.push({ name: s, importance: 'should', weight: 1.0 });
+          var aiWeights = (candidates[0] && candidates[0].decision && candidates[0].decision.score_breakdown && candidates[0].decision.score_breakdown.weights_used) || null;
+          if (aiWeights && Object.keys(aiWeights).length > 0) {
+            var aiCrit = [];
+            Object.keys(aiWeights).forEach(function(k) {
+              var wVal = Number(aiWeights[k]) || 1.0;
+              aiCrit.push({
+                name: k,
+                importance: wVal >= 1.5 ? 'must' : wVal >= 1.0 ? 'should' : 'nice',
+                weight: Math.min(2.0, Math.max(0.5, Math.round(wVal * 10) / 10))
+              });
             });
-            renderCriteriaPanel(derived);
+            renderCriteriaPanel(aiCrit);
+          } else {
+            var allSkillsSet = new Set();
+            candidates.forEach(function(c) {
+              (c.matched_skills || []).forEach(function(s) { allSkillsSet.add(s); });
+              (c.missing_skills || []).forEach(function(s) { allSkillsSet.add(s); });
+              (c.missing_required || []).forEach(function(s) { allSkillsSet.add(s); });
+            });
+            if (allSkillsSet.size > 0) {
+              var derived = [];
+              allSkillsSet.forEach(function(s) {
+                derived.push({ name: s, importance: 'should', weight: 1.0 });
+              });
+              renderCriteriaPanel(derived);
+            } else {
+              renderCriteriaPanel([]);
+            }
           }
         }
 
@@ -1655,7 +1706,7 @@
       document.getElementById('fillCoverage').style.width = covBar + '%';
       document.getElementById('barCoverage').textContent = covBar + '%';
 
-      // Audit & Review Flags (Handle string and object flags properly)
+      // Audit & Review Flags (Format structured flag objects cleanly)
       var flagsContainer = document.getElementById('drawerFlags');
       if (flagsContainer) {
         flagsContainer.innerHTML = '';
@@ -1664,8 +1715,23 @@
           flags.forEach(function(f) {
             var chip = document.createElement('span');
             chip.className = 'flag-chip';
-            var flagName = (typeof f === 'object' && f !== null) ? (f.flag || f.name || f.code || JSON.stringify(f)) : String(f);
-            chip.textContent = 'flag: ' + flagName;
+            if (typeof f === 'object' && f !== null) {
+              var sev = (f.severity || 'info').toLowerCase();
+              if (sev === 'info') {
+                chip.style.borderColor = 'rgba(0, 212, 255, 0.35)';
+                chip.style.background = 'rgba(0, 212, 255, 0.08)';
+                chip.style.color = '#7dd3fc';
+              } else if (sev === 'warning') {
+                chip.style.borderColor = 'rgba(255, 200, 87, 0.45)';
+                chip.style.background = 'rgba(255, 200, 87, 0.1)';
+                chip.style.color = '#ffc857';
+              }
+              var msg = f.message || f.flag || f.name || f.code || f.id || 'Review flag';
+              var ev = f.evidence ? ' (' + f.evidence + ')' : '';
+              chip.textContent = '[' + sev.toUpperCase() + '] ' + msg + ev;
+            } else {
+              chip.textContent = String(f);
+            }
             flagsContainer.appendChild(chip);
           });
         } else {

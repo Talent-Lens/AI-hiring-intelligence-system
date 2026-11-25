@@ -74,7 +74,7 @@ class LLMCache:
         """
         now = time.time()
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with sqlite3.connect(self.db_path, timeout=10.0) as conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     "SELECT response_json, model, expires_at, provider FROM response_cache WHERE cache_key = ?",
@@ -130,7 +130,7 @@ class LLMCache:
         expires_at = now + ttl if ttl > 0 else 0.0
 
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with sqlite3.connect(self.db_path, timeout=10.0) as conn:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO response_cache
@@ -149,7 +149,7 @@ class LLMCache:
         in provider or model, reports and deletes them. Returns count of purged rows.
         """
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with sqlite3.connect(self.db_path, timeout=10.0) as conn:
                 cursor = conn.cursor()
                 cursor.execute("""
                     SELECT COUNT(*) FROM response_cache
