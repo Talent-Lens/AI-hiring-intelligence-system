@@ -687,7 +687,32 @@
       <div id="candidatePortalStage" style="display:none;">
       <div class="panel-tag" id="portalPanelTag">Candidate AI Interview Portal</div>
       <h2 id="portalRoleTitle">Candidate Assessment Mode</h2>
-      <p class="panel-desc" id="portalRoleDesc">Answer each tailored question clearly on camera or in writing.</p>
+      <p class="panel-desc" id="portalRoleDesc">Complete the environment check before starting your proctored AI interview.</p>
+
+      <!-- Pre-Flight Camera, Mic & Voice Verification Gate -->
+      <div id="portalPreflightGate" style="background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:18px;">
+        <h3 style="margin-bottom:8px;color:var(--accent);">Pre-Interview Environment &amp; Voice Check</h3>
+        <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px;">To ensure a fair, cheat-free interview, your camera must remain on throughout all questions and your microphone must detect your voice clearly.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px;">
+          <div id="preflightCamBadge" style="padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-family:var(--font-mono);font-size:0.74rem;color:var(--muted);">1. Camera: Pending check</div>
+          <div id="preflightMicBadge" style="padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-family:var(--font-mono);font-size:0.74rem;color:var(--muted);">2. Microphone: Pending check</div>
+          <div id="preflightVoiceBadge" style="padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-family:var(--font-mono);font-size:0.74rem;color:var(--muted);">3. Voice Test: Speak after starting</div>
+        </div>
+        <div id="preflightMeterWrap" style="display:none;margin-bottom:14px;">
+          <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--text);margin-bottom:4px;">Say: "Hello, my microphone and camera are ready for the interview."</div>
+          <div style="width:100%;height:8px;background:var(--surface);border-radius:4px;overflow:hidden;"><div id="preflightMeterBar" style="width:0%;height:100%;background:var(--accent);transition:width 0.08s ease;"></div></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" id="runPreflightBtn" onclick="runPortalPreflightCheck()">Run Camera &amp; Voice Check</button>
+          <button type="button" class="btn btn-primary" id="enterProctoredBtn" onclick="enterProctoredInterview()" disabled style="opacity:0.45;cursor:not-allowed;">Start Proctored Interview →</button>
+        </div>
+      </div>
+
+      <div id="portalQuestionArea" style="display:none;">
+      <div id="portalProctoringBar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 14px;margin-bottom:12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);font-family:var(--font-mono);font-size:0.72rem;color:#10b981;">
+        <span>PROCTORING ACTIVE • CAMERA ALWAYS ON</span>
+        <span id="portalProctorStats">Tab Switches: 0 • Camera Drops: 0</span>
+      </div>
       <div id="portalProgressBar" style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent);margin-bottom:10px;">Question 1 of 1</div>
 
       <div class="question-card">
@@ -750,6 +775,7 @@
           <button type="button" class="btn btn-primary" onclick="submitWrittenAnswer()">Submit Written Answer (Or Submit Early) →</button>
         </div>
       </div>
+      </div> <!-- /#portalQuestionArea -->
       </div> <!-- /#candidatePortalStage -->
       <div id="candidatePortalDone" style="display:none;text-align:center;padding:36px 20px;background:var(--surface2);border:1px solid rgba(182,255,59,0.4);border-radius:14px;">
         <h2 style="color:var(--accent);margin-bottom:10px;">Interview Submitted</h2>
@@ -2569,6 +2595,11 @@
     let portalCurrentQ = 0;
     let portalTranscripts = [];
     let portalVideoBlobs = [];
+    let portalTabSwitches = 0;
+    let portalCameraDrops = 0;
+    let portalMicVerified = false;
+    let portalCamVerified = false;
+    let portalEntered = false;
 
     function openInviteModal() {
       var cand = rankedCandidatesList[currentInspectedIndex];
@@ -2880,16 +2911,102 @@
         document.getElementById('portalRoleTitle').textContent = (d.role_title || 'AI Interview') + ' — ' + (d.candidate_name || 'Candidate');
         document.getElementById('portalRoleDesc').textContent = 'Complete all ' + portalQuestions.length + ' questions before ' + d.deadline_iso + '.';
 
-        // Override written submit button in portal mode to advance/submit multi-question
-        var writtenBtn = document.querySelector('#writtenModeBox button');
-        if (writtenBtn) {
-          writtenBtn.textContent = portalQuestions.length > 1 ? 'Save & Next Question →' : 'Submit Interview →';
-          writtenBtn.onclick = handlePortalWrittenStep;
-        }
-        renderPortalQuestion();
+        // Lock portal to proctored Camera + Mic mode (disable written bypass)
+        var modeW = document.getElementById('modeBtnWritten');
+        if (modeW) modeW.style.display = 'none';
+        document.getElementById('portalPreflightGate').style.display = 'block';
+        document.getElementById('portalQuestionArea').style.display = 'none';
+
+        document.addEventListener('visibilitychange', function() {
+          if (portalEntered && document.hidden) {
+            portalTabSwitches += 1;
+            var st = document.getElementById('portalProctorStats');
+            if (st) st.textContent = 'Tab Switches: ' + portalTabSwitches + ' • Camera Drops: ' + portalCameraDrops;
+          }
+        });
       } catch (e) {
         document.getElementById('portalRoleDesc').textContent = 'Connection error: ' + e.message;
       }
+    }
+
+    async function runPortalPreflightCheck() {
+      var btn = document.getElementById('runPreflightBtn');
+      btn.disabled = true;
+      btn.textContent = 'Checking Devices...';
+      try {
+        await startCamera();
+        var vTracks = stream ? stream.getVideoTracks() : [];
+        var aTracks = stream ? stream.getAudioTracks() : [];
+        if (vTracks.length > 0 && vTracks[0].readyState === 'live') {
+          portalCamVerified = true;
+          var cb = document.getElementById('preflightCamBadge');
+          cb.style.borderColor = 'var(--success)';
+          cb.style.color = 'var(--success)';
+          cb.textContent = '1. Camera: Active & Ready';
+          vTracks[0].onended = function() {
+            if (portalEntered) {
+              portalCameraDrops += 1;
+              var st = document.getElementById('portalProctorStats');
+              if (st) st.textContent = 'Tab Switches: ' + portalTabSwitches + ' • Camera Drops: ' + portalCameraDrops;
+            }
+          };
+        }
+        if (aTracks.length > 0 && aTracks[0].readyState === 'live') {
+          var mb = document.getElementById('preflightMicBadge');
+          mb.style.borderColor = 'var(--success)';
+          mb.style.color = 'var(--success)';
+          mb.textContent = '2. Microphone: Connected';
+          document.getElementById('preflightMeterWrap').style.display = 'block';
+
+          // Monitor voice RMS level to confirm real voice input
+          var ctx = new (window.AudioContext || window.webkitAudioContext)();
+          var src = ctx.createMediaStreamSource(stream);
+          var an = ctx.createAnalyser();
+          an.fftSize = 256;
+          src.connect(an);
+          var buf = new Uint8Array(an.frequencyBinCount);
+          var voiceHits = 0;
+          var checkVoice = setInterval(function() {
+            if (!stream || portalMicVerified) {
+              if (portalMicVerified) clearInterval(checkVoice);
+              return;
+            }
+            an.getByteFrequencyData(buf);
+            var avg = buf.reduce(function(a, b) { return a + b; }, 0) / buf.length;
+            var pct = Math.min(100, Math.round((avg / 60) * 100));
+            var bar = document.getElementById('preflightMeterBar');
+            if (bar) bar.style.width = pct + '%';
+            if (avg > 10) voiceHits += 1;
+            if (voiceHits >= 3) {
+              portalMicVerified = true;
+              var vb = document.getElementById('preflightVoiceBadge');
+              vb.style.borderColor = 'var(--success)';
+              vb.style.color = 'var(--success)';
+              vb.textContent = '3. Voice Test: Verified';
+              if (portalCamVerified) {
+                var enterBtn = document.getElementById('enterProctoredBtn');
+                enterBtn.disabled = false;
+                enterBtn.style.opacity = '1';
+                enterBtn.style.cursor = 'pointer';
+              }
+              clearInterval(checkVoice);
+            }
+          }, 150);
+        }
+      } catch (err) {
+        alert('Camera & Microphone are required for this proctored interview: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Re-run Device Check';
+      }
+    }
+
+    function enterProctoredInterview() {
+      if (!portalCamVerified || !portalMicVerified) return;
+      portalEntered = true;
+      document.getElementById('portalPreflightGate').style.display = 'none';
+      document.getElementById('portalQuestionArea').style.display = 'block';
+      renderPortalQuestion();
     }
 
     function renderPortalQuestion() {
@@ -2922,6 +3039,11 @@
       var fd = new FormData();
       fd.append('is_written', isWritten ? 'true' : 'false');
       fd.append('transcripts_json', JSON.stringify(portalTranscripts));
+      fd.append('proctoring_events_json', JSON.stringify({
+        tab_switches: portalTabSwitches,
+        camera_drops: portalCameraDrops,
+        mic_verified: portalMicVerified
+      }));
       portalVideoBlobs.forEach(function(blob, idx) {
         if (blob) fd.append('video_q' + (idx + 1), blob, 'q' + (idx + 1) + '.webm');
       });

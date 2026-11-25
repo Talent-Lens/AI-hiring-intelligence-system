@@ -20,7 +20,7 @@ from CV_Engine.interview_evaluator import (
     evaluate_spoken_answer,
     calculate_multifactor_verdict
 )
-from Backend.email_sender import build_invite_email_text, send_interview_invite_email
+from Backend.email_sender import build_invite_email_text, build_invite_email_html, send_interview_invite_email
 from main import process_resumes
 from NLP_Engine.jobs.job_service import JobService
 import uuid
@@ -473,10 +473,18 @@ async def create_interview_invite_endpoint(request: Request):
         deadline_iso=deadline_iso,
         num_questions=len(questions),
     )
+    email_html = build_invite_email_html(
+        candidate_name=candidate_name,
+        role_title=role_title,
+        invite_url=invite_url,
+        deadline_iso=deadline_iso,
+        num_questions=len(questions),
+    )
     email_status = send_interview_invite_email(
         to_email=candidate_email,
-        subject=f"HireVision AI Interview Invitation - {role_title}",
+        subject=f"Interview Invitation: {role_title}",
         body_text=email_body,
+        html_body=email_html,
     )
 
     return {
@@ -538,6 +546,11 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
         client_transcripts = []
 
     is_written_mode = str(form.get("is_written", "false")).lower() in ("true", "1", "yes")
+    proctoring_raw = form.get("proctoring_events_json", "{}")
+    try:
+        proctoring_events = json.loads(proctoring_raw) if isinstance(proctoring_raw, str) else {}
+    except Exception:
+        proctoring_events = {}
 
     # Save uploaded video/audio files (if provided) and analyze real video frames + audio
     uploaded_videos = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
@@ -609,6 +622,19 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
         }
 
     avg_spoken = sum(r.get("spoken_answer_score", 0.0) for r in responses_eval) / max(len(responses_eval), 1)
+    tab_switches = int(proctoring_events.get("tab_switches", 0) or 0)
+    camera_drops = int(proctoring_events.get("camera_drops", 0) or 0)
+    if tab_switches > 0:
+        flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
+        flags.append(f"Tab switch detected ({tab_switches}x)")
+        agg_cv["proctoring_flags"] = flags
+    if camera_drops > 0:
+        flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
+        flags.append(f"Camera interrupted ({camera_drops}x)")
+        agg_cv["proctoring_flags"] = flags
+    agg_cv["tab_switches"] = tab_switches
+    agg_cv["camera_drops"] = camera_drops
+    agg_cv["mic_verified"] = bool(proctoring_events.get("mic_verified", False))
     nlp_snap = rec.get("nlp_snapshot") or {}
     nlp_norm = float(nlp_snap.get("final_score") if nlp_snap.get("final_score") is not None else (float(nlp_snap.get("fit_score") or 75.0) / 100.0))
 
