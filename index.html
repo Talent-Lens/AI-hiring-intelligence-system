@@ -574,6 +574,7 @@
             </select>
             <input type="text" id="candidateReasonTag" placeholder="Reason Tag (e.g. strong_evidence)" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;flex:1;min-width:180px;">
             <button type="button" class="btn btn-primary" onclick="saveRecruiterAction()" style="padding:8px 16px;font-size:0.75rem;">Save Decision</button>
+            <button type="button" class="btn btn-secondary" id="openInviteBtn" onclick="openInviteModal()" style="padding:8px 16px;font-size:0.75rem;border-color:var(--accent);color:var(--accent);">Invite to AI Interview</button>
           </div>
           <textarea id="candidateNotesInput" placeholder="Recruiter notes..." style="min-height:50px;font-size:0.75rem;margin-bottom:6px;"></textarea>
           <div id="actionStatusMsg" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);display:none;">Decision recorded successfully.</div>
@@ -659,17 +660,34 @@
 
         <div class="divider"></div>
         <div class="btn-row">
-          <button type="button" class="btn btn-primary" onclick="goToStep(3)">Proceed to Camera Interview →</button>
+          <button type="button" class="btn btn-primary" onclick="openStep3InterviewHub()">AI Interview Invitations →</button>
           <button type="button" class="btn btn-secondary" onclick="goToStep(1)">← Re-upload</button>
         </div>
       </div>
     </div>
 
-    <!-- STEP 3: Live Interview (Voice / Video or Written Response) -->
+    <!-- STEP 3: Recruiter Interview Hub & Candidate Portal -->
     <div class="panel" id="panel-3">
-      <div class="panel-tag">Step 03 / Live Interview</div>
-      <h2>Candidate Assessment Mode</h2>
-      <p class="panel-desc">Choose your response mode: Speak on camera for AI voice &amp; video analysis, or type a written response.</p>
+      <div id="recruiterInterviewHub" style="margin-bottom:20px;">
+        <div class="panel-tag">Step 03 / AI Interview Invitations</div>
+        <h2>Async AI Interview Stage</h2>
+        <p class="panel-desc">Invite shortlisted candidates to complete a tailored 3-5 question video interview, track submissions, and review AI + CV evaluations.</p>
+        <div id="interviewHubList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;">
+          <div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted);padding:14px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;">
+            No interview invitations sent in this session yet. Inspect a candidate in Step 2 and click "Invite to AI Interview".
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" onclick="refreshInterviewHub()">Refresh Submissions</button>
+          <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back to Leaderboard</button>
+        </div>
+      </div>
+
+      <div id="candidatePortalStage" style="display:none;">
+      <div class="panel-tag" id="portalPanelTag">Candidate AI Interview Portal</div>
+      <h2 id="portalRoleTitle">Candidate Assessment Mode</h2>
+      <p class="panel-desc" id="portalRoleDesc">Answer each tailored question clearly on camera or in writing.</p>
+      <div id="portalProgressBar" style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent);margin-bottom:10px;">Question 1 of 1</div>
 
       <div class="question-card">
         <div class="q-label">Your Target Technical Question</div>
@@ -730,6 +748,11 @@
         <div class="btn-row">
           <button type="button" class="btn btn-primary" onclick="submitWrittenAnswer()">Submit Written Answer (Or Submit Early) →</button>
         </div>
+      </div>
+      </div> <!-- /#candidatePortalStage -->
+      <div id="candidatePortalDone" style="display:none;text-align:center;padding:36px 20px;background:var(--surface2);border:1px solid rgba(182,255,59,0.4);border-radius:14px;">
+        <h2 style="color:var(--accent);margin-bottom:10px;">Interview Submitted</h2>
+        <p style="font-size:0.9rem;color:var(--text);max-width:480px;margin:0 auto;">Thank you for completing your AI interview. Your responses have been securely delivered to the recruiting team for review.</p>
       </div>
     </div>
 
@@ -793,6 +816,65 @@
       <div class="btn-row">
         <button type="button" class="btn btn-primary" onclick="openExecutiveReportModal()">📄 Download / Print Candidate AI Report</button>
         <button type="button" class="btn btn-secondary" onclick="resetAll()">← Start Over</button>
+      </div>
+
+      <!-- Recruiter Final Decision & Per-Question Dossier (shown for completed async interviews) -->
+      <div id="recruiterInterviewDossier" style="display:none;margin-top:20px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;">
+        <h3 style="margin-bottom:10px;color:var(--accent);">Interview Dossier &amp; Final Recruiter Decision</h3>
+        <div id="dossierDeltaRow" style="font-family:var(--font-mono);font-size:0.78rem;margin-bottom:12px;color:var(--text);"></div>
+        <div id="dossierProctoringRow" style="font-family:var(--font-mono);font-size:0.75rem;margin-bottom:14px;color:var(--muted);"></div>
+        <div id="dossierResponsesList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <select id="finalInterviewDecisionSelect" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;">
+            <option value="proceed">Proceed to Final Round</option>
+            <option value="hold">Hold</option>
+            <option value="reject">Reject</option>
+          </select>
+          <input type="text" id="finalInterviewNotesInput" placeholder="Final recruiter notes..." style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;flex:1;min-width:180px;">
+          <button type="button" class="btn btn-primary" onclick="saveFinalInterviewDecision()" style="padding:8px 16px;font-size:0.75rem;">Save Final Decision</button>
+        </div>
+        <div id="finalDecisionStatusMsg" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success);margin-top:8px;display:none;"></div>
+      </div>
+    </div>
+
+    <!-- INVITE TO AI INTERVIEW MODAL -->
+    <div id="inviteInterviewModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9998;overflow-y:auto;padding:30px;">
+      <div style="max-width:560px;margin:40px auto;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;color:var(--accent);">Invite Candidate to Async AI Interview</h3>
+          <button type="button" onclick="closeInviteModal()" style="background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer;">&times;</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <label style="font-size:0.7rem;">Candidate Name</label>
+            <input type="text" id="inviteCandName" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-family:var(--font-mono);font-size:0.78rem;">
+          </div>
+          <div>
+            <label style="font-size:0.7rem;">Candidate Email (auto-extracted from resume)</label>
+            <input type="email" id="inviteCandEmail" placeholder="candidate@example.com" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-family:var(--font-mono);font-size:0.78rem;">
+          </div>
+          <div>
+            <label style="font-size:0.7rem;">Interview Deadline</label>
+            <select id="inviteDeadlineHours" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-family:var(--font-mono);font-size:0.78rem;">
+              <option value="48">48 Hours</option>
+              <option value="72" selected>72 Hours (3 Days)</option>
+              <option value="168">7 Days</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:6px;">
+            <button type="button" class="btn btn-primary" id="sendInviteSubmitBtn" onclick="submitInterviewInvite()">Generate Questions &amp; Send Invite</button>
+            <button type="button" class="btn btn-secondary" onclick="closeInviteModal()">Cancel</button>
+          </div>
+          <div id="inviteResultBox" style="display:none;background:var(--surface2);border:1px solid rgba(182,255,59,0.4);border-radius:8px;padding:12px;font-family:var(--font-mono);font-size:0.72rem;">
+            <div id="inviteStatusLine" style="color:var(--accent);margin-bottom:8px;"></div>
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
+              <input type="text" id="inviteGeneratedUrl" readonly style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:6px 8px;font-size:0.72rem;">
+              <button type="button" class="btn btn-secondary" onclick="copyInviteUrl()" style="padding:6px 10px;font-size:0.7rem;">Copy Link</button>
+              <a id="inviteOpenPortalLink" href="#" target="_blank" class="btn btn-primary" style="padding:6px 10px;font-size:0.7rem;text-decoration:none;">Open Portal</a>
+            </div>
+            <div id="inviteQuestionsPreview" style="color:var(--muted);line-height:1.5;"></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -2249,6 +2331,25 @@
       }
 
       setTimeout(async function() {
+        if (portalToken) {
+          portalTranscripts[portalCurrentQ] = liveSpokenTranscript || '';
+          if (recordedAudioChunks.length > 0) {
+            var pMime = (mediaRecorder && mediaRecorder.mimeType) ? mediaRecorder.mimeType : 'video/webm';
+            portalVideoBlobs[portalCurrentQ] = new Blob(recordedAudioChunks, { type: pMime });
+          }
+          document.getElementById('camStatus').classList.remove('show');
+          document.getElementById('timerDisplay').classList.remove('show');
+          document.getElementById('step2Loading').classList.remove('show');
+          if (portalCurrentQ + 1 < portalQuestions.length) {
+            portalCurrentQ += 1;
+            document.getElementById('recordBtn').style.display = 'inline-flex';
+            renderPortalQuestion();
+          } else {
+            await submitFullPortalInterview(false);
+          }
+          return;
+        }
+
         var formData = new FormData();
         formData.append('duration', '15');
         formData.append('resume_score', String(nlpNorm));
@@ -2426,6 +2527,282 @@
     }
 
     function showError(el, msg) { el.textContent = '\u26A0 ' + msg; el.classList.add('show'); }
+
+    // =========================================================================
+    // ASYNC AI INTERVIEW INVITATIONS & CANDIDATE PORTAL
+    // =========================================================================
+    let sessionInterviews = [];
+    let activeReviewInterviewToken = null;
+    let portalToken = null;
+    let portalQuestions = [];
+    let portalCurrentQ = 0;
+    let portalTranscripts = [];
+    let portalVideoBlobs = [];
+
+    function openInviteModal() {
+      var cand = rankedCandidatesList[currentInspectedIndex];
+      if (!cand) return alert('Please inspect a candidate first.');
+      document.getElementById('inviteCandName').value = cand.display_name || cand.filename || 'Candidate';
+      document.getElementById('inviteCandEmail').value = cand.candidate_email || '';
+      document.getElementById('inviteResultBox').style.display = 'none';
+      document.getElementById('inviteInterviewModal').style.display = 'block';
+    }
+
+    function closeInviteModal() {
+      document.getElementById('inviteInterviewModal').style.display = 'none';
+    }
+
+    function copyInviteUrl() {
+      var inp = document.getElementById('inviteGeneratedUrl');
+      if (!inp) return;
+      inp.select();
+      navigator.clipboard && navigator.clipboard.writeText(inp.value);
+    }
+
+    async function submitInterviewInvite() {
+      var cand = rankedCandidatesList[currentInspectedIndex];
+      if (!cand) return;
+      var btn = document.getElementById('sendInviteSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = 'Generating Questions...';
+      BASE = getApiBase();
+
+      var jdText = (document.getElementById('jobText') && document.getElementById('jobText').value) || '';
+      var roleTitle = (jdText.trim().split('\n')[0] || 'Target Role').slice(0, 80);
+
+      try {
+        var res = await fetch(BASE + '/interviews/invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            job_id: currentJobId || 'direct_session',
+            candidate_id: cand.candidate_id || ('cand_' + (currentInspectedIndex + 1)),
+            candidate_name: document.getElementById('inviteCandName').value.trim(),
+            candidate_email: document.getElementById('inviteCandEmail').value.trim() || null,
+            role_title: roleTitle,
+            jd_text: jdText,
+            deadline_hours: parseInt(document.getElementById('inviteDeadlineHours').value, 10) || 72,
+            nlp_result: cand,
+            base_url: window.location.origin
+          })
+        });
+        var d = await res.json();
+        if (!res.ok) throw new Error(d.error || ('HTTP ' + res.status));
+
+        sessionInterviews.unshift(d);
+        document.getElementById('inviteResultBox').style.display = 'block';
+        document.getElementById('inviteStatusLine').textContent = d.email_sent
+          ? ('Invitation emailed via ' + d.email_provider + ' (Deadline: ' + d.deadline_iso + ')')
+          : ('Invite link ready (Email not configured: copy link below to test)');
+        document.getElementById('inviteGeneratedUrl').value = d.invite_url;
+        var openLink = document.getElementById('inviteOpenPortalLink');
+        if (openLink) openLink.href = d.invite_url;
+
+        var qHtml = '<strong>Generated ' + (d.questions || []).length + ' Tailored Questions:</strong><ol style="margin:6px 0 0 18px;padding:0;">';
+        (d.questions || []).forEach(function(q) {
+          qHtml += '<li>[' + (q.type || 'probe') + '] ' + (q.question || '') + '</li>';
+        });
+        qHtml += '</ol>';
+        document.getElementById('inviteQuestionsPreview').innerHTML = qHtml;
+        renderInterviewHubList();
+      } catch (err) {
+        alert('Invite error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate Questions & Send Invite';
+      }
+    }
+
+    function openStep3InterviewHub() {
+      goToStep(3);
+      refreshInterviewHub();
+    }
+
+    async function refreshInterviewHub() {
+      BASE = getApiBase();
+      var jobId = currentJobId || 'direct_session';
+      try {
+        var res = await fetch(BASE + '/interviews/job/' + encodeURIComponent(jobId));
+        if (res.ok) {
+          var d = await res.json();
+          if (d.interviews && d.interviews.length > 0) {
+            sessionInterviews = d.interviews;
+          }
+        }
+      } catch (e) {}
+      renderInterviewHubList();
+    }
+
+    function renderInterviewHubList() {
+      var box = document.getElementById('interviewHubList');
+      if (!box) return;
+      if (!sessionInterviews || sessionInterviews.length === 0) {
+        box.innerHTML = '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted);padding:14px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;">No interview invitations sent in this session yet. Inspect a candidate in Step 2 and click "Invite to AI Interview".</div>';
+        return;
+      }
+      box.innerHTML = '';
+      sessionInterviews.forEach(function(iv) {
+        var card = document.createElement('div');
+        card.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;';
+        var statusCol = iv.status === 'completed' ? 'var(--success)' : 'var(--accent)';
+        var url = iv.invite_url || (window.location.origin + '/?interview=' + iv.token);
+        var reviewBtn = iv.status === 'completed'
+          ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">Review Assessment →</button>'
+          : '<a href="' + url + '" target="_blank" class="btn btn-secondary" style="padding:6px 12px;font-size:0.72rem;text-decoration:none;">Open Candidate Link</a>';
+        card.innerHTML =
+          '<div>' +
+            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span></div>' +
+            '<div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);">' + (iv.candidate_email || 'No email') + ' • ' + ((iv.questions || []).length) + ' questions • Due: ' + (iv.deadline_iso || '—') + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;align-items:center;">' + reviewBtn + '</div>';
+        box.appendChild(card);
+      });
+    }
+
+    function reviewCompletedInterview(token) {
+      var iv = sessionInterviews.find(function(x) { return x.token === token; });
+      if (!iv || !iv.final_verdict) return;
+      activeReviewInterviewToken = token;
+      renderFinalResults({
+        cv_analysis: iv.cv_metrics || {},
+        speech_transcription: {
+          transcript: (iv.responses || []).map(function(r, i) { return 'Q' + (i + 1) + ': ' + (r.transcript || '(No response)'); }).join('\n\n'),
+          wpm: (iv.responses && iv.responses[0] && iv.responses[0].wpm) || 135
+        },
+        multifactor_verdict: iv.final_verdict
+      });
+      var dossier = document.getElementById('recruiterInterviewDossier');
+      if (dossier) {
+        dossier.style.display = 'block';
+        var fv = iv.final_verdict || {};
+        var deltaSign = (fv.score_delta || 0) >= 0 ? '+' : '';
+        document.getElementById('dossierDeltaRow').textContent =
+          'Pre-Interview NLP: ' + (fv.pre_interview_nlp_score || '—') + '  →  Post-Interview Final: ' + (fv.final_hiring_score || '—') + ' (' + deltaSign + (fv.score_delta || 0) + ' pts)';
+        var cvm = iv.cv_metrics || {};
+        document.getElementById('dossierProctoringRow').textContent =
+          'CV Proctoring: ' + (cvm.proctoring_flags || ['N/A']).join(', ') +
+          (cvm.face_presence_pct !== null && cvm.face_presence_pct !== undefined ? (' | Single-Face Presence: ' + cvm.face_presence_pct + '%') : '');
+        var respBox = document.getElementById('dossierResponsesList');
+        respBox.innerHTML = '';
+        (iv.responses || []).forEach(function(r, idx) {
+          var row = document.createElement('div');
+          row.style.cssText = 'padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;font-size:0.78rem;';
+          row.innerHTML =
+            '<div style="font-weight:700;color:var(--accent);margin-bottom:4px;">Q' + (idx + 1) + ' (' + (r.target_competency || 'General') + ') — Depth ' + (r.depth_score !== undefined ? r.depth_score : '—') + '/4 • ' + (r.relevance_percentage || 0) + '%</div>' +
+            '<div style="color:var(--text);margin-bottom:4px;">' + (r.question || '') + '</div>' +
+            '<div style="color:var(--muted);font-style:italic;margin-bottom:4px;">"' + (r.transcript || 'No spoken response') + '"</div>' +
+            '<div style="font-family:var(--font-mono);font-size:0.7rem;color:#7dd3fc;">Feedback: ' + (r.evaluation_feedback || '') + '</div>';
+          respBox.appendChild(row);
+        });
+      }
+      goToStep(4);
+    }
+
+    async function saveFinalInterviewDecision() {
+      if (!activeReviewInterviewToken) return;
+      BASE = getApiBase();
+      var dec = document.getElementById('finalInterviewDecisionSelect').value;
+      var notes = document.getElementById('finalInterviewNotesInput').value;
+      var res = await fetch(BASE + '/interviews/' + encodeURIComponent(activeReviewInterviewToken) + '/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: dec, notes: notes })
+      });
+      var msg = document.getElementById('finalDecisionStatusMsg');
+      if (res.ok && msg) {
+        msg.textContent = 'Final decision saved: ' + dec.toUpperCase();
+        msg.style.display = 'block';
+      }
+    }
+
+    async function initCandidatePortalIfToken() {
+      var params = new URLSearchParams(window.location.search);
+      var tok = params.get('interview');
+      if (!tok) return;
+      portalToken = tok;
+
+      // Hide recruiter stepper & panels; lock into clean Candidate Portal
+      var stepper = document.querySelector('.stepper');
+      if (stepper) stepper.style.display = 'none';
+      document.getElementById('recruiterInterviewHub').style.display = 'none';
+      document.getElementById('candidatePortalStage').style.display = 'block';
+      goToStep(3);
+
+      BASE = getApiBase();
+      try {
+        var res = await fetch(BASE + '/interviews/' + encodeURIComponent(tok));
+        var d = await res.json();
+        if (!res.ok) {
+          document.getElementById('portalRoleTitle').textContent = 'Invitation Unavailable';
+          document.getElementById('portalRoleDesc').textContent = d.error || 'This interview link is invalid or expired.';
+          return;
+        }
+        portalQuestions = d.questions || [];
+        portalCurrentQ = 0;
+        portalTranscripts = portalQuestions.map(function() { return ''; });
+        portalVideoBlobs = portalQuestions.map(function() { return null; });
+        document.getElementById('portalRoleTitle').textContent = (d.role_title || 'AI Interview') + ' — ' + (d.candidate_name || 'Candidate');
+        document.getElementById('portalRoleDesc').textContent = 'Complete all ' + portalQuestions.length + ' questions before ' + d.deadline_iso + '.';
+
+        // Override written submit button in portal mode to advance/submit multi-question
+        var writtenBtn = document.querySelector('#writtenModeBox button');
+        if (writtenBtn) {
+          writtenBtn.textContent = portalQuestions.length > 1 ? 'Save & Next Question →' : 'Submit Interview →';
+          writtenBtn.onclick = handlePortalWrittenStep;
+        }
+        renderPortalQuestion();
+      } catch (e) {
+        document.getElementById('portalRoleDesc').textContent = 'Connection error: ' + e.message;
+      }
+    }
+
+    function renderPortalQuestion() {
+      if (!portalQuestions || portalQuestions.length === 0) return;
+      var qObj = portalQuestions[portalCurrentQ];
+      document.getElementById('portalProgressBar').textContent =
+        'Question ' + (portalCurrentQ + 1) + ' of ' + portalQuestions.length + ' (' + (qObj.target_competency || 'Assessment') + ')';
+      document.getElementById('questionText').textContent = qObj.question || '';
+      var wInput = document.getElementById('writtenAnswerInput');
+      if (wInput) wInput.value = portalTranscripts[portalCurrentQ] || '';
+      var writtenBtn = document.querySelector('#writtenModeBox button');
+      if (writtenBtn) {
+        writtenBtn.textContent = (portalCurrentQ + 1 < portalQuestions.length) ? 'Save & Next Question →' : 'Submit Complete Interview →';
+      }
+    }
+
+    async function handlePortalWrittenStep() {
+      var wInput = document.getElementById('writtenAnswerInput');
+      portalTranscripts[portalCurrentQ] = wInput ? wInput.value.trim() : '';
+      if (portalCurrentQ + 1 < portalQuestions.length) {
+        portalCurrentQ += 1;
+        renderPortalQuestion();
+        return;
+      }
+      await submitFullPortalInterview(true);
+    }
+
+    async function submitFullPortalInterview(isWritten) {
+      BASE = getApiBase();
+      var fd = new FormData();
+      fd.append('is_written', isWritten ? 'true' : 'false');
+      fd.append('transcripts_json', JSON.stringify(portalTranscripts));
+      portalVideoBlobs.forEach(function(blob, idx) {
+        if (blob) fd.append('video_q' + (idx + 1), blob, 'q' + (idx + 1) + '.webm');
+      });
+      var res = await fetch(BASE + '/interviews/' + encodeURIComponent(portalToken) + '/submit', {
+        method: 'POST',
+        body: fd
+      });
+      if (res.ok) {
+        if (stream) stream.getTracks().forEach(function(t) { t.stop(); });
+        document.getElementById('candidatePortalStage').style.display = 'none';
+        document.getElementById('candidatePortalDone').style.display = 'block';
+      } else {
+        alert('Error submitting interview. Please try again.');
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', initCandidatePortalIfToken);
   </script>
 </body>
 </html>
