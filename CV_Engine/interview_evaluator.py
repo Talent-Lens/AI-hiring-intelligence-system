@@ -1,5 +1,8 @@
+import os
 import random
 import re
+from typing import List, Dict, Any, Optional
+from pydantic import BaseModel, Field
 from NLP_Engine.model_singleton import get_model
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -77,38 +80,263 @@ def generate_interview_question(domain="Engineering", candidate_skills=None):
 
     return random.choice(prompts)
 
-def evaluate_spoken_answer(question_text, spoken_transcript):
+
+class InterviewQuestionItem(BaseModel):
+    id: str = Field(..., description="Short identifier like q1, q2")
+    type: str = Field(..., description="gap_probe | depth_verification | role_scenario")
+    target_competency: str = Field(..., description="Competency or skill being tested")
+    question: str = Field(..., description="Clear interview question for the candidate")
+    rationale: str = Field(..., description="Why this question is asked based on JD/resume")
+
+
+class InterviewQuestionSet(BaseModel):
+    questions: List[InterviewQuestionItem]
+
+
+class SpokenAnswerAssessment(BaseModel):
+    accuracy_score: float = Field(..., ge=0.0, le=1.0)
+    depth_score: int = Field(..., ge=0, le=4)
+    relevance_score: float = Field(..., ge=0.0, le=1.0)
+    gap_closed: bool = False
+    feedback: str = Field(..., description="Concise, objective recruiter feedback")
+
+
+def _build_deterministic_questions(
+    jd_text: str,
+    candidate_decision: Optional[Dict[str, Any]] = None,
+    resume_data: Optional[Dict[str, Any]] = None,
+    num_questions: int = 4,
+) -> List[Dict[str, str]]:
+    """Builds 3-5 targeted questions deterministically from NLP decision gaps and verified quotes."""
+    questions: List[Dict[str, str]] = []
+    dec = candidate_decision or {}
+    concerns = dec.get("concerns") or []
+    strengths = dec.get("strengths") or []
+    comp_evals = dec.get("competency_evaluations") or []
+
+    # 1. Gap / Must-Have Probes
+    gap_names: List[str] = []
+    for c in concerns:
+        cname = c.get("competency_name") if isinstance(c, dict) else getattr(c, "competency_name", "")
+        if cname and cname not in gap_names:
+            gap_names.append(cname)
+    for ev in comp_evals:
+        lvl = (ev.get("match_level") if isinstance(ev, dict) else getattr(ev, "match_level", "")).lower()
+        cname = ev.get("name") if isinstance(ev, dict) else getattr(ev, "name", "")
+        if lvl in ("not_evidenced", "partial") and cname and cname not in gap_names:
+            gap_names.append(cname)
+
+    for g_name in gap_names[:2]:
+        questions.append({
+            "id": f"q{len(questions)+1}",
+            "type": "gap_probe",
+            "target_competency": g_name,
+            "question": f"Your resume shows limited direct evidence in {g_name}. Walk us through how you would approach a real-world problem requiring {g_name}, including key trade-offs and edge cases.",
+            "rationale": f"Probes unverified or partial competency in {g_name}."
+        })
+
+    # 2. Verification / Depth Probe on strongest evidenced quote or project
+    verified_quote = None
+    verified_comp = None
+    for ev in comp_evals:
+        q_str = ev.get("evidence_quote") if isinstance(ev, dict) else getattr(ev, "evidence_quote", "")
+        is_v = ev.get("quote_verified") if isinstance(ev, dict) else getattr(ev, "quote_verified", False)
+        cname = ev.get("name") if isinstance(ev, dict) else getattr(ev, "name", "")
+        if q_str and is_v:
+            verified_quote = q_str[:160]
+            verified_comp = cname
+            break
+
+    if verified_quote:
+        questions.append({
+            "id": f"q{len(questions)+1}",
+            "type": "depth_verification",
+            "target_competency": verified_comp or "Core Execution",
+            "question": f"On your resume, you highlighted: \"{verified_quote}\". Walk us through your exact design decisions, how you validated correctness, and what you would improve today.",
+            "rationale": f"Verifies real ownership and depth behind cited {verified_comp or 'resume'} evidence."
+        })
+    elif strengths:
+        s0 = strengths[0]
+        sname = s0.get("competency_name") if isinstance(s0, dict) else getattr(s0, "competency_name", "your primary domain")
+        questions.append({
+            "id": f"q{len(questions)+1}",
+            "type": "depth_verification",
+            "target_competency": sname,
+            "question": f"Describe the most challenging project where you applied {sname}. What specific bottlenecks did you encounter and how did you measure the outcome?",
+            "rationale": f"Verifies practical depth in {sname}."
+        })
+
+    # 3. Role / Scenario Question
+    jd_snippet = (jd_text or "").strip().splitlines()[0][:100] if jd_text else "this role"
+    questions.append({
+        "id": f"q{len(questions)+1}",
+        "type": "role_scenario",
+        "target_competency": "Role Execution & Problem Solving",
+        "question": f"For {jd_snippet}, imagine you are handed an ambiguous, high-priority deliverable with a tight deadline. How do you scope, execute, and verify quality?",
+        "rationale": "Evaluates structured problem solving and role readiness."
+    })
+
+    # Pad up to num_questions (min 3)
+    while len(questions) < max(3, min(num_questions, 5)):
+        idx = len(questions) + 1
+        questions.append({
+            "id": f"q{idx}",
+            "type": "role_scenario",
+            "target_competency": "Collaboration & Ownership",
+            "question": "Tell us about a time you caught a critical mistake or disagreement in a team project. How did you resolve it and what changed afterward?",
+            "rationale": "Assesses ownership, debugging mindset, and cross-functional communication."
+        })
+
+    return questions[:max(3, min(num_questions, 5))]
+
+
+def generate_interview_questions(
+    jd_text: str,
+    candidate_decision: Optional[Dict[str, Any]] = None,
+    resume_data: Optional[Dict[str, Any]] = None,
+    num_questions: int = 4,
+) -> List[Dict[str, str]]:
     """
-    Evaluates candidate's spoken transcript against the technical interview question using SentenceTransformers.
+    Generates 3-5 NLP-targeted interview questions grounded in the JD,
+    candidate skill gaps, and verified resume quotes. Falls back deterministically
+    if LLM is disabled or rate-limited.
+    """
+    num_questions = max(3, min(int(num_questions or 4), 5))
+    use_llm = os.getenv("USE_LLM_LAYER", "true").lower() in ("true", "1", "yes")
+
+    if use_llm:
+        try:
+            from NLP_Engine.llm.orchestrator import LLMOrchestrator
+            from NLP_Engine.core.pii_redactor import PIIRedactor
+
+            dec = candidate_decision or {}
+            redacted_jd, _ = PIIRedactor.redact_text(jd_text or "")
+            summary_payload = {
+                "jd_excerpt": redacted_jd[:1200],
+                "strengths": dec.get("strengths", [])[:3],
+                "concerns": dec.get("concerns", [])[:3],
+                "evidence_quotes": [
+                    {
+                        "competency": ev.get("name"),
+                        "match_level": ev.get("match_level"),
+                        "quote": PIIRedactor.redact_text(ev.get("evidence_quote", ""))[0][:180]
+                    }
+                    for ev in (dec.get("competency_evaluations") or [])[:6]
+                    if isinstance(ev, dict)
+                ]
+            }
+            prompt = (
+                f"Generate exactly {num_questions} tailored interview questions for a candidate based on this redacted JD & NLP evaluation:\n"
+                f"{summary_payload}\n"
+                f"Include: (1) gap_probe questions for missing/partial competencies, "
+                f"(2) depth_verification probing a cited resume quote, and (3) role_scenario."
+            )
+            system_prompt = (
+                "You are an expert technical & domain interviewer. Return strictly conforming JSON "
+                "matching InterviewQuestionSet. No emojis, no candidate PII."
+            )
+            orch = LLMOrchestrator()
+            res_obj, _ = orch.run_task(
+                task_name="interview_question_gen",
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=InterviewQuestionSet,
+                prompt_version="iq_v1",
+            )
+            if res_obj and res_obj.questions:
+                return [q.model_dump() for q in res_obj.questions[:num_questions]]
+        except Exception as err:
+            print(f"[InterviewEvaluator] Question gen LLM fallback: {err}")
+
+    return _build_deterministic_questions(jd_text, candidate_decision, resume_data, num_questions=num_questions)
+
+def evaluate_spoken_answer(
+    question_text: str,
+    spoken_transcript: str,
+    target_competency: Optional[str] = None,
+    expected_depth: int = 3,
+):
+    """
+    Evaluates candidate's spoken/written transcript against the interview question
+    using LLM rubric grading (Accuracy, Depth 0-4, Relevance) with deterministic
+    SentenceTransformer cosine similarity fallback.
     """
     if not spoken_transcript or "No spoken response recorded" in spoken_transcript or len(spoken_transcript.strip()) < 5:
         return {
             "spoken_answer_score": 0.0,
             "relevance_percentage": 0.0,
+            "depth_score": 0,
+            "gap_closed": False,
+            "evaluation_source": "empty",
             "evaluation_feedback": "Candidate did not provide a spoken answer (0% relevance)."
         }
+
+    use_llm = os.getenv("USE_LLM_LAYER", "true").lower() in ("true", "1", "yes")
+    if use_llm and len(spoken_transcript.strip()) >= 15:
+        try:
+            from NLP_Engine.llm.orchestrator import LLMOrchestrator
+            from NLP_Engine.core.pii_redactor import PIIRedactor
+
+            redacted_ans, _ = PIIRedactor.redact_text(spoken_transcript)
+            comp_label = target_competency or "Role Competency"
+            prompt = (
+                f"Question ({comp_label}, expected depth {expected_depth}/4): {question_text}\n"
+                f"Candidate Answer: {redacted_ans[:2000]}\n"
+                f"Score accuracy_score (0-1), depth_score (0=none, 1=buzzwords, 2=basic, 3=solid real-world, 4=production mastery), "
+                f"relevance_score (0-1), gap_closed (true if depth_score >= {expected_depth}), and concise objective feedback."
+            )
+            system_prompt = (
+                "You are an objective hiring evaluator. Grade strictly on concrete technical/domain substance, "
+                "not fluff. Return JSON matching SpokenAnswerAssessment."
+            )
+            orch = LLMOrchestrator()
+            res_obj, _ = orch.run_task(
+                task_name="spoken_answer_eval",
+                prompt=prompt,
+                system_prompt=system_prompt,
+                schema=SpokenAnswerAssessment,
+                prompt_version="sa_v1",
+            )
+            combined = round((0.45 * res_obj.accuracy_score) + (0.35 * (res_obj.depth_score / 4.0)) + (0.20 * res_obj.relevance_score), 4)
+            combined = max(0.0, min(1.0, combined))
+            return {
+                "spoken_answer_score": combined,
+                "relevance_percentage": round(combined * 100, 1),
+                "depth_score": res_obj.depth_score,
+                "gap_closed": bool(res_obj.gap_closed),
+                "evaluation_source": "llm_rubric",
+                "evaluation_feedback": res_obj.feedback,
+            }
+        except Exception as err:
+            print(f"[InterviewEvaluator] LLM answer grading fallback: {err}")
 
     try:
         model = get_model()
         embeddings = model.encode([question_text, spoken_transcript], show_progress_bar=False)
         sim = float(cosine_similarity([embeddings[0]], [embeddings[1]])[0][0])
-        sim = max(0.2, min(1.0, sim))
+        word_count = len(spoken_transcript.split())
+        length_factor = min(1.0, word_count / 35.0)
+        sim = max(0.2, min(1.0, (0.75 * sim) + (0.25 * length_factor)))
     except Exception as e:
         print(f"[InterviewEvaluator] Embedding calculation fallback: {e}")
         sim = 0.78
 
     relevance_pct = round(sim * 100, 1)
+    est_depth = 3 if relevance_pct >= 75 else 2 if relevance_pct >= 50 else 1
 
     if relevance_pct >= 75:
-        feedback = "High technical relevance: Candidate directly addressed key architectural & engineering requirements."
+        feedback = "High relevance: Candidate directly addressed key domain & architectural requirements."
     elif relevance_pct >= 50:
-        feedback = "Moderate relevance: Candidate covered foundational aspects with fair technical clarity."
+        feedback = "Moderate relevance: Candidate covered foundational aspects with fair clarity."
     else:
-        feedback = "Low relevance: Candidate's response showed partial alignment with the technical topic."
+        feedback = "Low relevance: Candidate's response showed partial alignment with the question."
 
     return {
         "spoken_answer_score": round(sim, 4),
         "relevance_percentage": relevance_pct,
+        "depth_score": est_depth,
+        "gap_closed": relevance_pct >= 75,
+        "evaluation_source": "semantic_fallback",
         "evaluation_feedback": feedback
     }
 
