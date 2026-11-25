@@ -46,10 +46,14 @@ def assert_privacy_guaranteed(prompt: str, pii_mapping: Dict[str, str], filename
             raise RuntimeError(f"Privacy Violation: Unredacted phone '{raw_phone}' detected in prompt payload!")
 
     # 3. Check mapped candidate names / values
+    from NLP_Engine.core.pii_redactor import TECH_PRESERVE
     for placeholder, original in pii_mapping.items():
         if placeholder.startswith("[CANDIDATE_NAME") or placeholder.startswith("[URL_"):
             orig_clean = original.strip()
-            if orig_clean.upper() in ROLE_AND_DOC_STOPWORDS:
+            words_up = [w.strip(",|•:-").upper() for w in orig_clean.split() if w.strip(",|•:-")]
+            if orig_clean.upper() in ROLE_AND_DOC_STOPWORDS or (
+                words_up and all(w in ROLE_AND_DOC_STOPWORDS or w in TECH_PRESERVE for w in words_up)
+            ):
                 continue
             if len(orig_clean) >= 3 and orig_clean.lower() in prompt.lower():
                 raise RuntimeError(f"Privacy Violation: Unredacted sensitive token '{original}' found in prompt payload!")

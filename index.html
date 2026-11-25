@@ -1348,6 +1348,32 @@
       renderLeaderboardRows(rankedCandidatesList);
       inspectCandidate(0);
       toggleCriteriaPanel();
+
+      // Visual confirmation & highlight transition on leaderboard
+      var lb = document.getElementById('leaderboardContainer');
+      if (lb) {
+        lb.style.transition = 'box-shadow 0.35s ease, border-color 0.35s ease';
+        lb.style.borderColor = 'var(--accent)';
+        lb.style.boxShadow = '0 0 24px rgba(182, 255, 59, 0.28)';
+        setTimeout(function() {
+          lb.style.borderColor = '';
+          lb.style.boxShadow = '';
+        }, 1200);
+      }
+      var toast = document.getElementById('criteriaAppliedToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'criteriaAppliedToast';
+        toast.style.cssText = 'margin:10px 0 0;padding:8px 14px;border-radius:8px;background:rgba(182,255,59,0.12);border:1px solid rgba(182,255,59,0.45);color:var(--accent);font-family:var(--font-mono);font-size:0.75rem;display:flex;align-items:center;justify-content:space-between;';
+        var toolbar = document.getElementById('toggleCriteriaBtn') && document.getElementById('toggleCriteriaBtn').parentElement;
+        if (toolbar && toolbar.parentElement) toolbar.parentElement.appendChild(toast);
+      }
+      if (toast) {
+        toast.textContent = 'Criteria weights updated — leaderboard re-ranked (' + rankedCandidatesList.length + ' candidates).';
+        toast.style.display = 'block';
+        clearTimeout(window._critToastTimer);
+        window._critToastTimer = setTimeout(function() { toast.style.display = 'none'; }, 3500);
+      }
     }
 
     // STEP 1: SUBMIT RESUMES
