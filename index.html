@@ -454,6 +454,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary" id="toggleCriteriaBtn" onclick="toggleCriteriaPanel()" style="padding:7px 14px;font-size:0.72rem;">Adjust Criteria</button>
+          <button type="button" class="btn btn-secondary" id="bulkInviteBtn" onclick="openBulkInviteModal()" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(0,212,255,0.45);color:#7dd3fc;">Invite Selected</button>
           <button type="button" class="btn btn-secondary" id="bulkShortlistBtn" onclick="bulkAction('shortlist')" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(87,255,170,0.3);color:var(--success);">Shortlist Selected</button>
           <button type="button" class="btn btn-secondary" id="bulkRejectBtn" onclick="bulkAction('reject')" style="padding:7px 14px;font-size:0.72rem;border-color:rgba(255,87,87,0.3);color:var(--danger);">Reject Selected</button>
           <button type="button" class="btn btn-secondary" id="bulkHoldBtn" onclick="bulkAction('hold')" style="padding:7px 14px;font-size:0.72rem;">Hold Selected</button>
@@ -867,14 +868,39 @@
           </div>
           <div id="inviteResultBox" style="display:none;background:var(--surface2);border:1px solid rgba(182,255,59,0.4);border-radius:8px;padding:12px;font-family:var(--font-mono);font-size:0.72rem;">
             <div id="inviteStatusLine" style="color:var(--accent);margin-bottom:8px;"></div>
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
-              <input type="text" id="inviteGeneratedUrl" readonly style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:6px 8px;font-size:0.72rem;">
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">
+              <input type="text" id="inviteGeneratedUrl" readonly style="flex:1;min-width:200px;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:6px 8px;font-size:0.72rem;">
               <button type="button" class="btn btn-secondary" onclick="copyInviteUrl()" style="padding:6px 10px;font-size:0.7rem;">Copy Link</button>
-              <a id="inviteOpenPortalLink" href="#" target="_blank" class="btn btn-primary" style="padding:6px 10px;font-size:0.7rem;text-decoration:none;">Open Portal</a>
+              <a id="inviteMailtoLink" href="#" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;text-decoration:none;">Open Mail App</a>
+              <button type="button" class="btn btn-primary" onclick="openInterviewStatusFromModal()" style="padding:6px 10px;font-size:0.7rem;">View Interview Status →</button>
             </div>
             <div id="inviteQuestionsPreview" style="color:var(--muted);line-height:1.5;"></div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- BULK INVITE MODAL -->
+    <div id="bulkInviteModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9998;overflow-y:auto;padding:30px;">
+      <div style="max-width:620px;margin:40px auto;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 style="margin:0;color:var(--accent);">Send Bulk AI Interview Invites</h3>
+          <button type="button" onclick="closeBulkInviteModal()" style="background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer;">&times;</button>
+        </div>
+        <div id="bulkInviteList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;max-height:260px;overflow-y:auto;"></div>
+        <div style="margin-bottom:14px;">
+          <label style="font-size:0.7rem;">Interview Deadline for All</label>
+          <select id="bulkInviteDeadlineHours" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 10px;font-family:var(--font-mono);font-size:0.78rem;">
+            <option value="48">48 Hours</option>
+            <option value="72" selected>72 Hours (3 Days)</option>
+            <option value="168">7 Days</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn btn-primary" id="bulkInviteSubmitBtn" onclick="submitBulkInvites()">Generate &amp; Send All Invites</button>
+          <button type="button" class="btn btn-secondary" onclick="closeBulkInviteModal()">Cancel</button>
+        </div>
+        <div id="bulkInviteResultBox" style="display:none;margin-top:12px;background:var(--surface2);border:1px solid rgba(182,255,59,0.4);border-radius:8px;padding:12px;font-family:var(--font-mono);font-size:0.72rem;color:var(--text);"></div>
       </div>
     </div>
 
@@ -1856,33 +1882,38 @@
       var notesInput = document.getElementById('candidateNotesInput');
       if (notesInput) notesInput.value = currentAct.notes || '';
 
-      // Verbatim Evidence Quotes with Highlighted Spans
+      // Verbatim Evidence Quotes with Highlighted Spans (deduplicated & clean)
       var evidenceContainer = document.getElementById('drawerEvidenceSpans');
       if (evidenceContainer) {
         evidenceContainer.innerHTML = '';
-        var quotesList = nlp.evidence_quotes || nlp.semantic_evidence || [];
+        var rawQuotesList = nlp.evidence_quotes || nlp.semantic_evidence || [];
+        var seenQuotes = new Set();
+        var quotesList = [];
+        rawQuotesList.forEach(function(item) {
+          var qStr = (item.quote || item.resume_evidence || '').trim();
+          var qKey = qStr.toLowerCase();
+          if (qStr && !seenQuotes.has(qKey)) {
+            seenQuotes.add(qKey);
+            quotesList.push(item);
+          }
+        });
+        quotesList = quotesList.slice(0, 4);
         if (quotesList.length > 0) {
           quotesList.forEach(function(item) {
             var card = document.createElement('div');
             card.className = 'evidence-card';
-            var req = item.requirement || item.job_requirement || item.competency || 'Competency Evidence';
+            var rawReq = (item.requirement || item.job_requirement || item.competency || 'Competency Evidence').replace(/^[\-\•\s]+/, '').trim();
+            var req = rawReq.length > 75 ? (rawReq.slice(0, 72) + '...') : rawReq;
             var rawQuote = item.quote || item.resume_evidence || '';
             var maskedQuote = maskPii(rawQuote);
-            var spanMatch = item.matching_span || item.proof_span || req;
-            var highlighted = maskedQuote;
-            if (spanMatch && maskedQuote.toLowerCase().indexOf(spanMatch.toLowerCase()) >= 0) {
-              var re = new RegExp('(' + spanMatch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
-              highlighted = maskedQuote.replace(re, '<mark class="evidence-highlight">$1</mark>');
-            } else {
-              highlighted = '<mark class="evidence-highlight">' + maskedQuote + '</mark>';
-            }
+            var highlighted = '<mark class="evidence-highlight">' + maskedQuote + '</mark>';
             var verified = item.verified !== undefined ? item.verified : true;
-            var vBadge = verified ? '<span style="color:var(--success);font-weight:bold;">[VERIFIED SPAN]</span>' : '<span style="color:var(--danger);font-weight:bold;">[UNVERIFIED CLAIM]</span>';
+            var vBadge = verified ? '<span style="color:var(--success);font-weight:bold;">[VERIFIED]</span>' : '<span style="color:var(--danger);font-weight:bold;">[UNVERIFIED]</span>';
 
             card.innerHTML = 
-              '<div class="ev-req">' + req + ' ' + vBadge + '</div>' +
+              '<div class="ev-req" style="text-transform:none;letter-spacing:0;">' + req + ' ' + vBadge + '</div>' +
               '<div class="ev-proof">" ' + highlighted + ' "</div>' +
-              '<div class="ev-reason">Proof Source: ' + (item.source || 'Resume Experience Context') + '</div>';
+              '<div class="ev-reason">Source: ' + (item.source || 'Resume Experience Context') + '</div>';
             evidenceContainer.appendChild(card);
           });
         } else {
@@ -2595,8 +2626,13 @@
           ? ('Invitation emailed via ' + d.email_provider + ' (Deadline: ' + d.deadline_iso + ')')
           : ('Invite link ready (Email not configured: copy link below to test)');
         document.getElementById('inviteGeneratedUrl').value = d.invite_url;
-        var openLink = document.getElementById('inviteOpenPortalLink');
-        if (openLink) openLink.href = d.invite_url;
+        var mailtoEl = document.getElementById('inviteMailtoLink');
+        if (mailtoEl) {
+          var toAddr = document.getElementById('inviteCandEmail').value.trim();
+          var subj = encodeURIComponent('HireVision AI Interview Invitation - ' + roleTitle);
+          var body = encodeURIComponent(d.email_preview || ('Please complete your AI interview here: ' + d.invite_url));
+          mailtoEl.href = 'mailto:' + encodeURIComponent(toAddr) + '?subject=' + subj + '&body=' + body;
+        }
 
         var qHtml = '<strong>Generated ' + (d.questions || []).length + ' Tailored Questions:</strong><ol style="margin:6px 0 0 18px;padding:0;">';
         (d.questions || []).forEach(function(q) {
@@ -2611,6 +2647,89 @@
         btn.disabled = false;
         btn.textContent = 'Generate Questions & Send Invite';
       }
+    }
+
+    function openInterviewStatusFromModal() {
+      closeInviteModal();
+      openStep3InterviewHub();
+    }
+
+    function openBulkInviteModal() {
+      var idxs = Array.from(selectedCandidateIndices || []);
+      if (idxs.length === 0) {
+        alert('Please check at least one candidate in the leaderboard first.');
+        return;
+      }
+      var listBox = document.getElementById('bulkInviteList');
+      listBox.innerHTML = '';
+      idxs.forEach(function(idx) {
+        var cand = rankedCandidatesList[idx];
+        if (!cand) return;
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;align-items:center;background:var(--surface2);padding:8px 10px;border-radius:8px;border:1px solid var(--border);';
+        row.innerHTML =
+          '<span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--text);min-width:160px;flex:1;">' + (cand.display_name || cand.filename || ('Candidate #' + (idx + 1))) + '</span>' +
+          '<input type="email" class="bulk-inv-email" data-idx="' + idx + '" value="' + (cand.candidate_email || '') + '" placeholder="candidate@example.com" style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:6px 8px;font-family:var(--font-mono);font-size:0.72rem;">';
+        listBox.appendChild(row);
+      });
+      document.getElementById('bulkInviteResultBox').style.display = 'none';
+      document.getElementById('bulkInviteModal').style.display = 'block';
+    }
+
+    function closeBulkInviteModal() {
+      document.getElementById('bulkInviteModal').style.display = 'none';
+    }
+
+    async function submitBulkInvites() {
+      var inputs = document.querySelectorAll('.bulk-inv-email');
+      if (!inputs || inputs.length === 0) return;
+      var btn = document.getElementById('bulkInviteSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = 'Sending Invites...';
+      BASE = getApiBase();
+
+      var jdText = (document.getElementById('jobText') && document.getElementById('jobText').value) || '';
+      var roleTitle = (jdText.trim().split('\n')[0] || 'Target Role').slice(0, 80);
+      var dlHours = parseInt(document.getElementById('bulkInviteDeadlineHours').value, 10) || 72;
+
+      var resultsHtml = [];
+      for (var i = 0; i < inputs.length; i++) {
+        var idx = parseInt(inputs[i].getAttribute('data-idx'), 10);
+        var emailVal = inputs[i].value.trim() || null;
+        var cand = rankedCandidatesList[idx];
+        if (!cand) continue;
+        try {
+          var res = await fetch(BASE + '/interviews/invite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              job_id: currentJobId || 'direct_session',
+              candidate_id: cand.candidate_id || ('cand_' + (idx + 1)),
+              candidate_name: cand.display_name || cand.filename || ('Candidate #' + (idx + 1)),
+              candidate_email: emailVal,
+              role_title: roleTitle,
+              jd_text: jdText,
+              deadline_hours: dlHours,
+              nlp_result: cand,
+              base_url: window.location.origin
+            })
+          });
+          var d = await res.json();
+          if (res.ok) {
+            sessionInterviews.unshift(d);
+            resultsHtml.push('<div><strong>' + (cand.filename || 'Candidate') + ':</strong> ' + (d.email_sent ? 'Emailed' : 'Link ready') + ' — <code>' + d.invite_url + '</code></div>');
+          }
+        } catch (e) {
+          resultsHtml.push('<div style="color:var(--danger);">' + (cand.filename || 'Candidate') + ': Error ' + e.message + '</div>');
+        }
+      }
+
+      var rBox = document.getElementById('bulkInviteResultBox');
+      rBox.innerHTML = resultsHtml.join('') + '<div style="margin-top:10px;"><button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="closeBulkInviteModal();openStep3InterviewHub();">View All Interview Statuses →</button></div>';
+      rBox.style.display = 'block';
+      renderInterviewHubList();
+      btn.disabled = false;
+      btn.textContent = 'Generate & Send All Invites';
     }
 
     function openStep3InterviewHub() {
@@ -2647,8 +2766,9 @@
         var statusCol = iv.status === 'completed' ? 'var(--success)' : 'var(--accent)';
         var url = iv.invite_url || (window.location.origin + '/?interview=' + iv.token);
         var reviewBtn = iv.status === 'completed'
-          ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">Review Assessment →</button>'
-          : '<a href="' + url + '" target="_blank" class="btn btn-secondary" style="padding:6px 12px;font-size:0.72rem;text-decoration:none;">Open Candidate Link</a>';
+          ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">View Score &amp; Analysis →</button>'
+          : '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);padding:4px 8px;border:1px solid var(--border);border-radius:6px;">Awaiting Candidate</span>' +
+            '<button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;" onclick="navigator.clipboard && navigator.clipboard.writeText(\'' + url + '\')">Copy Candidate Link</button>';
         card.innerHTML =
           '<div>' +
             '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span></div>' +
@@ -2722,8 +2842,10 @@
       portalToken = tok;
 
       // Hide recruiter stepper & panels; lock into clean Candidate Portal
-      var stepper = document.querySelector('.stepper');
+      var stepper = document.querySelector('.steps-track');
       if (stepper) stepper.style.display = 'none';
+      var hero = document.querySelector('header');
+      if (hero) hero.style.display = 'none';
       document.getElementById('recruiterInterviewHub').style.display = 'none';
       document.getElementById('candidatePortalStage').style.display = 'block';
       goToStep(3);

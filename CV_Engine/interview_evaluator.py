@@ -176,16 +176,24 @@ def _build_deterministic_questions(
         "rationale": "Evaluates structured problem solving and role readiness."
     })
 
-    # Pad up to num_questions (min 3)
-    while len(questions) < max(3, min(num_questions, 5)):
+    # Pad up to num_questions (min 3) with distinct behavioral/execution questions
+    extra_pool = [
+        ("Collaboration & Ownership", "Tell us about a time you caught a critical mistake or disagreement in a project. How did you resolve it and what changed afterward?"),
+        ("Debugging & Root Cause", "Describe a difficult bug or bottleneck you had to diagnose under pressure. What tools or steps did you use to isolate the root cause?"),
+        ("Learning & Adaptability", "Tell us about a new technology, process, or domain requirement you had to learn quickly on a project. How did you validate your solution?"),
+    ]
+    pool_idx = 0
+    while len(questions) < max(3, min(num_questions, 5)) and pool_idx < len(extra_pool):
         idx = len(questions) + 1
+        comp_t, q_t = extra_pool[pool_idx]
         questions.append({
             "id": f"q{idx}",
             "type": "role_scenario",
-            "target_competency": "Collaboration & Ownership",
-            "question": "Tell us about a time you caught a critical mistake or disagreement in a team project. How did you resolve it and what changed afterward?",
-            "rationale": "Assesses ownership, debugging mindset, and cross-functional communication."
+            "target_competency": comp_t,
+            "question": q_t,
+            "rationale": f"Assesses {comp_t.lower()} and execution mindset."
         })
+        pool_idx += 1
 
     return questions[:max(3, min(num_questions, 5))]
 
