@@ -1,8 +1,10 @@
 from fastapi.testclient import TestClient
-from Backend.main import app
+from Backend.main import app, job_service
+from NLP_Engine.jobs.job_store import JobStore
 
 
-def test_async_interview_invite_portal_submit_and_decision():
+def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch):
+    monkeypatch.setattr(job_service, "store", JobStore(db_path=tmp_path / "test_interviews.db"))
     client = TestClient(app)
 
     # 1. Recruiter invites shortlisted candidate

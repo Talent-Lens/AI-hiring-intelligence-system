@@ -682,8 +682,9 @@
           </div>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-secondary" onclick="refreshInterviewHub()">Refresh Submissions</button>
+          <button type="button" class="btn btn-secondary" id="refreshHubBtn" onclick="refreshInterviewHub(true, this)">Refresh Submissions</button>
           <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back to Leaderboard</button>
+          <span id="hubRefreshStatus" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);display:none;"></span>
         </div>
       </div>
 
@@ -2777,8 +2778,9 @@
       refreshInterviewHub(!!loadAll);
     }
 
-    async function refreshInterviewHub(loadAll) {
+    async function refreshInterviewHub(loadAll, btnEl) {
       BASE = getApiBase();
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Refreshing...'; }
       var url = (loadAll || !currentJobId)
         ? (BASE + '/interviews/all')
         : (BASE + '/interviews/job/' + encodeURIComponent(currentJobId));
@@ -2786,11 +2788,20 @@
         var res = await fetch(url);
         if (res.ok) {
           var d = await res.json();
-          if (d.interviews && d.interviews.length > 0) {
+          if (d.interviews) {
             sessionInterviews = d.interviews;
+          }
+          var st = document.getElementById('hubRefreshStatus');
+          if (st) {
+            st.textContent = 'Updated (' + (d.interviews ? d.interviews.length : 0) + ' records)';
+            st.style.display = 'inline';
+            setTimeout(function() { st.style.display = 'none'; }, 2500);
           }
         }
       } catch (e) {}
+      finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Refresh Submissions'; }
+      }
       renderInterviewHubList();
     }
 
