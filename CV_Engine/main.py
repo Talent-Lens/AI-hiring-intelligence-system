@@ -30,33 +30,43 @@ def _try_load_mediapipe_face_mesh():
 
 
 def _analyze_frame_with_mediapipe(frame_rgb, face_mesh):
-    """Returns (num_faces, is_eye_contact, is_forward) using MediaPipe FaceMesh landmarks."""
+    """Returns (num_faces, is_eye_contact, is_forward, is_looking_down) using MediaPipe FaceMesh."""
     res = face_mesh.process(frame_rgb)
     if not res or not res.multi_face_landmarks:
-        return 0, False, False
+        return 0, False, False, False
 
     num_faces = len(res.multi_face_landmarks)
     lm = res.multi_face_landmarks[0].landmark
+
+    # Horizontal yaw: nose tip (1) relative to cheeks (234, 454)
     nose_x = lm[1].x
     left_x = lm[234].x
     right_x = lm[454].x
-    span = max(abs(right_x - left_x), 1e-4)
-    yaw_ratio = (nose_x - left_x) / span
+    span_x = max(abs(right_x - left_x), 1e-4)
+    yaw_ratio = (nose_x - left_x) / span_x
     is_forward = 0.34 <= yaw_ratio <= 0.66
 
-    is_eye_contact = is_forward
-    if len(lm) > 473:
+    # Vertical pitch (phone / lap-notes check): nose (1) between forehead (10) and chin (152)
+    forehead_y = lm[10].y
+    chin_y = lm[152].y
+    nose_y = lm[1].y
+    span_y = max(abs(chin_y - forehead_y), 1e-4)
+    pitch_ratio = (nose_y - forehead_y) / span_y  # ~0.52-0.62 normal; >0.69 indicates looking down at phone/desk
+    is_looking_down = pitch_ratio > 0.69
+
+    is_eye_contact = is_forward and (not is_looking_down)
+    if len(lm) > 473 and is_eye_contact:
         l_iris_x = lm[468].x
         l_outer = lm[33].x
         l_inner = lm[133].x
         l_span = max(abs(l_inner - l_outer), 1e-4)
         l_pos = (l_iris_x - min(l_outer, l_inner)) / l_span
-        is_eye_contact = is_forward and (0.28 <= l_pos <= 0.72)
+        is_eye_contact = 0.28 <= l_pos <= 0.72
 
-    return num_faces, is_eye_contact, is_forward
+    return num_faces, is_eye_contact, is_forward, is_looking_down
 
 
-def _iter_video_frames(video_source, max_duration=2, max_samples=30):
+def _iter_video_frames(video_source, max_duration=2, max_samples=15):
     """Yields BGR frames from a video file, list of frame paths/arrays, or live webcam."""
     if isinstance(video_source, (list, tuple)):
         for item in list(video_source)[:max_samples]:
@@ -108,8 +118,8 @@ def _iter_video_frames(video_source, max_duration=2, max_samples=30):
 def analyze_camera(duration=2, video_source=0, show_preview=False):
     """
     Analyzes recorded interview video (.webm/.mp4), sampled frame list, or live webcam
-    for Eye Contact, Head Posture, Visual Confidence, and Proctoring Signals.
-    Uses MediaPipe FaceMesh when available with graceful OpenCV Haar fallback.
+    for Eye Contact, Head Posture, Visual Confidence, and Anti-Cheating Proctoring Signals
+    (multi-face, off-screen gaze, downward phone/notes gaze, and camera absence).
     """
     is_recorded_file = isinstance(video_source, str) and os.path.exists(video_source)
     is_frame_list = isinstance(video_source, (list, tuple))
@@ -122,24 +132,27 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
     single_face_frames = 0
     multi_face_detected = False
     eye_contact_frames = 0
+    downward_gaze_frames = 0
     forward_count = 0
     left_count = 0
     right_count = 0
 
     try:
-        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=30):
+        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=15):
             frame = cv2.resize(raw_frame, (640, 480))
             total_frames += 1
 
             if face_mesh is not None:
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                n_faces, mp_eye, mp_fwd = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
+                n_faces, mp_eye, mp_fwd, mp_down = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
                 if n_faces > 1:
                     multi_face_detected = True
                 if n_faces >= 1:
                     if n_faces == 1:
                         single_face_frames += 1
-                    if mp_fwd:
+                    if mp_down:
+                        downward_gaze_frames += 1
+                    if mp_fwd and not mp_down:
                         forward_count += 1
                     else:
                         left_count += 1
@@ -161,8 +174,12 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                 centers = get_eye_centers(eyes)
 
                 if len(centers) >= 2:
-                    eye_mid = (centers[0][0] + centers[1][0]) // 2
-                    diff = eye_mid - (w // 2)
+                    eye_mid_x = (centers[0][0] + centers[1][0]) // 2
+                    eye_mid_y = (centers[0][1] + centers[1][1]) // 2
+                    diff = eye_mid_x - (w // 2)
+                    # If eyes drop into lower half of detected face box, candidate is tilting head down (phone/notes)
+                    if eye_mid_y > int(h * 0.56):
+                        downward_gaze_frames += 1
                     if diff > 15:
                         right_count += 1
                     elif diff < -15:
@@ -170,6 +187,8 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                     else:
                         forward_count += 1
                 elif len(faces) > 0:
+                    # Face detected without visible eyes often indicates head tilted down at phone/desk
+                    downward_gaze_frames += 1
                     forward_count += 1
 
                 for (ex, ey, ew, eh) in eyes:
@@ -181,7 +200,7 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                         largest = max(contours, key=cv2.contourArea, default=None)
                         if largest is not None and 30 < cv2.contourArea(largest) < (ew * eh * 0.3):
                             (px, py, pw, ph) = cv2.boundingRect(largest)
-                            if abs((px + pw // 2) - (ew // 2)) < ew * 0.20 and abs((py + ph // 2) - (eh // 2)) < eh * 0.20:
+                            if abs((px + pw // 2) - (ew // 2)) < ew * 0.22 and abs((py + ph // 2) - (eh // 2)) < eh * 0.22:
                                 contact_count += 1
 
             if contact_count >= 1:
@@ -204,7 +223,9 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
             "confidence_score": 84.25 if not is_recorded_file else 0.0,
             "face_presence_pct": 0.0,
             "multi_face_detected": False,
-            "proctoring_flags": ["No face detected in video frames"] if is_recorded_file else ["Browser camera stream active"],
+            "downward_gaze_pct": 0.0,
+            "integrity_status": "FLAGGED" if is_recorded_file else "VERIFIED",
+            "proctoring_flags": ["Candidate left camera frame / No face detected"] if is_recorded_file else ["Browser camera stream active"],
             "analysis_source": analysis_source,
             "total_frames_analyzed": total_frames,
             "note": "Visual confidence evaluated (browser camera active)" if not is_recorded_file else "No face detected in uploaded video",
@@ -214,17 +235,26 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
     total_posture = max(forward_count + left_count + right_count, 1)
     posture_ratio = round((forward_count / total_posture) * 100, 1)
     face_presence_pct = round((single_face_frames / total_frames) * 100, 1)
+    downward_gaze_pct = round((downward_gaze_frames / total_frames) * 100, 1)
     confidence_score = round((0.7 * eye_contact_ratio) + (0.3 * posture_ratio), 1)
 
     proctoring_flags = []
     if multi_face_detected:
-        proctoring_flags.append("Multiple faces detected")
-    if face_presence_pct < 60.0:
-        proctoring_flags.append("Low face presence in frame")
+        proctoring_flags.append("Multiple faces detected (possible assistance)")
+    if face_presence_pct < 70.0:
+        proctoring_flags.append("Candidate left camera frame frequently")
+    if downward_gaze_pct >= 35.0:
+        proctoring_flags.append("Frequent downward gaze (possible phone/notes usage)")
     if eye_contact_ratio < 45.0:
-        proctoring_flags.append("Frequent off-screen gaze")
+        proctoring_flags.append("Sustained off-screen gaze (possible second screen)")
+
     if not proctoring_flags:
         proctoring_flags.append("Clean session")
+        integrity_status = "VERIFIED"
+    elif multi_face_detected or face_presence_pct < 50.0:
+        integrity_status = "FLAGGED"
+    else:
+        integrity_status = "REVIEW_RECOMMENDED"
 
     return {
         "eye_contact_score": eye_contact_ratio,
@@ -232,6 +262,8 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
         "confidence_score": confidence_score,
         "face_presence_pct": face_presence_pct,
         "multi_face_detected": multi_face_detected,
+        "downward_gaze_pct": downward_gaze_pct,
+        "integrity_status": integrity_status,
         "proctoring_flags": proctoring_flags,
         "analysis_source": analysis_source,
         "total_frames_analyzed": total_frames,

@@ -425,7 +425,10 @@
 
     <!-- STEP 2: NLP Results -->
     <div class="panel" id="panel-nlp">
-      <div class="panel-tag">Step 02 / NLP Results</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+        <div class="panel-tag" style="margin-bottom:0;">Step 02 / NLP Results</div>
+        <button type="button" class="btn btn-secondary" onclick="goToStep(1)" style="padding:6px 12px;font-size:0.72rem;">← Back to Upload</button>
+      </div>
       <h2>Deep Candidate Ranking &amp; Analysis</h2>
       <p class="panel-desc">Fair objective multi-criteria candidate evaluation across all uploaded profiles.</p>
 
@@ -673,7 +676,13 @@
     <!-- STEP 3: Recruiter Interview Hub & Candidate Portal -->
     <div class="panel" id="panel-3">
       <div id="recruiterInterviewHub" style="margin-bottom:20px;">
-        <div class="panel-tag">Step 03 / AI Interview Invitations</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+          <div class="panel-tag" style="margin-bottom:0;">Step 03 / AI Interview Invitations</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-secondary" onclick="goToStep(1)" style="padding:6px 12px;font-size:0.72rem;">← Back to Upload</button>
+            <button type="button" class="btn btn-secondary" onclick="goToStep(2)" style="padding:6px 12px;font-size:0.72rem;">← Back to Leaderboard</button>
+          </div>
+        </div>
         <h2>Async AI Interview Stage</h2>
         <p class="panel-desc">Invite shortlisted candidates to complete a tailored 3-5 question video interview, track submissions, and review AI + CV evaluations.</p>
         <div id="interviewHubList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px;">
@@ -718,8 +727,9 @@
         <span id="portalProctorStats">Tab Switches: 0 • Camera Drops: 0</span>
       </div>
       <div id="portalProgressBar" style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent);margin-bottom:10px;">Question 1 of 1</div>
+      <div id="portalTransitionBanner" style="display:none;padding:8px 14px;margin-bottom:10px;border-radius:8px;background:rgba(182,255,59,0.12);border:1px solid rgba(182,255,59,0.45);color:var(--accent);font-family:var(--font-mono);font-size:0.75rem;"></div>
 
-      <div class="question-card">
+      <div class="question-card" id="portalQuestionCard">
         <div class="q-label">Your Target Technical Question</div>
         <div class="q-text" id="questionText">Loading…</div>
         <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--accent2);margin-top:8px">🎯 Tailored technical question generated based on Candidate Job Role &amp; Resume Skills</div>
@@ -845,6 +855,7 @@
       </div>
 
       <div class="btn-row">
+        <button type="button" class="btn btn-secondary" onclick="openStep3InterviewHub(true)">← Back to Interview Hub</button>
         <button type="button" class="btn btn-primary" onclick="openExecutiveReportModal()">📄 Download / Print Candidate AI Report</button>
         <button type="button" class="btn btn-secondary" onclick="resetAll()">← Start Over</button>
       </div>
@@ -2942,13 +2953,22 @@
         document.getElementById('portalPreflightGate').style.display = 'block';
         document.getElementById('portalQuestionArea').style.display = 'none';
 
+        var _lastBlurTs = 0;
+        function _recordTabOrBlur() {
+          if (!portalEntered) return;
+          var now = Date.now();
+          if (now - _lastBlurTs < 1000) return;
+          _lastBlurTs = now;
+          portalTabSwitches += 1;
+          var st = document.getElementById('portalProctorStats');
+          if (st) st.textContent = 'Tab Switches: ' + portalTabSwitches + ' • Camera Drops: ' + portalCameraDrops;
+        }
         document.addEventListener('visibilitychange', function() {
-          if (portalEntered && document.hidden) {
-            portalTabSwitches += 1;
-            var st = document.getElementById('portalProctorStats');
-            if (st) st.textContent = 'Tab Switches: ' + portalTabSwitches + ' • Camera Drops: ' + portalCameraDrops;
-          }
+          if (document.hidden) _recordTabOrBlur();
         });
+        window.addEventListener('blur', _recordTabOrBlur);
+        document.addEventListener('copy', function(e) { if (portalEntered) e.preventDefault(); });
+        document.addEventListener('paste', function(e) { if (portalEntered) e.preventDefault(); });
       } catch (e) {
         document.getElementById('portalRoleDesc').textContent = 'Connection error: ' + e.message;
       }
@@ -2958,6 +2978,7 @@
       var btn = document.getElementById('runPreflightBtn');
       btn.disabled = true;
       btn.textContent = 'Checking Devices...';
+      portalMicVerified = false;
       try {
         await startCamera();
         var vTracks = stream ? stream.getVideoTracks() : [];
@@ -2983,28 +3004,58 @@
           mb.textContent = '2. Microphone: Connected';
           document.getElementById('preflightMeterWrap').style.display = 'block';
 
-          // Monitor voice RMS level to confirm real voice input
+          // Calibrate ambient noise over first ~600ms, then require real speech above noise floor
           var ctx = new (window.AudioContext || window.webkitAudioContext)();
           var src = ctx.createMediaStreamSource(stream);
           var an = ctx.createAnalyser();
           an.fftSize = 256;
           src.connect(an);
           var buf = new Uint8Array(an.frequencyBinCount);
+          var samples = [];
+          var baseline = null;
           var voiceHits = 0;
+
+          var vb = document.getElementById('preflightVoiceBadge');
+          vb.style.borderColor = 'var(--border)';
+          vb.style.color = 'var(--muted)';
+          vb.textContent = '3. Voice Test: Calibrating silence...';
+
           var checkVoice = setInterval(function() {
             if (!stream || portalMicVerified) {
               if (portalMicVerified) clearInterval(checkVoice);
               return;
             }
             an.getByteFrequencyData(buf);
-            var avg = buf.reduce(function(a, b) { return a + b; }, 0) / buf.length;
-            var pct = Math.min(100, Math.round((avg / 60) * 100));
+            // Focus on human speech bins (roughly bins 2..40)
+            var sum = 0;
+            var count = 0;
+            for (var bi = 2; bi < Math.min(40, buf.length); bi++) {
+              sum += buf[bi];
+              count++;
+            }
+            var speechAvg = count > 0 ? (sum / count) : 0;
+
+            if (baseline === null) {
+              samples.push(speechAvg);
+              if (samples.length >= 4) {
+                baseline = samples.reduce(function(a, b) { return a + b; }, 0) / samples.length;
+                vb.textContent = '3. Voice Test: Speak loudly now...';
+              }
+              return;
+            }
+
+            var threshold = Math.max(30, baseline + 18);
+            var pct = Math.min(100, Math.round((speechAvg / Math.max(threshold * 1.4, 50)) * 100));
             var bar = document.getElementById('preflightMeterBar');
             if (bar) bar.style.width = pct + '%';
-            if (avg > 10) voiceHits += 1;
-            if (voiceHits >= 3) {
+
+            if (speechAvg >= threshold) {
+              voiceHits += 1;
+            } else {
+              voiceHits = Math.max(0, voiceHits - 1);
+            }
+            if (voiceHits >= 4) {
               portalMicVerified = true;
-              var vb = document.getElementById('preflightVoiceBadge');
               vb.style.borderColor = 'var(--success)';
               vb.style.color = 'var(--success)';
               vb.textContent = '3. Voice Test: Verified';
@@ -3040,6 +3091,19 @@
       document.getElementById('portalProgressBar').textContent =
         'Question ' + (portalCurrentQ + 1) + ' of ' + portalQuestions.length + ' (' + (qObj.target_competency || 'Assessment') + ')';
       document.getElementById('questionText').textContent = qObj.question || '';
+      var qCard = document.getElementById('portalQuestionCard');
+      if (qCard) {
+        qCard.style.transition = 'box-shadow 0.35s ease, border-color 0.35s ease';
+        qCard.style.borderColor = 'var(--accent)';
+        qCard.style.boxShadow = '0 0 24px rgba(182, 255, 59, 0.28)';
+        qCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(function() { qCard.style.borderColor = ''; qCard.style.boxShadow = ''; }, 1400);
+      }
+      var tBanner = document.getElementById('portalTransitionBanner');
+      if (tBanner && portalCurrentQ > 0) {
+        tBanner.textContent = 'Answer for Question ' + portalCurrentQ + ' saved! Now on Question ' + (portalCurrentQ + 1) + ' of ' + portalQuestions.length + '.';
+        tBanner.style.display = 'block';
+      }
       var wInput = document.getElementById('writtenAnswerInput');
       if (wInput) wInput.value = portalTranscripts[portalCurrentQ] || '';
       var writtenBtn = document.querySelector('#writtenModeBox button');

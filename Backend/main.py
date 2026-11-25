@@ -537,49 +537,29 @@ async def get_candidate_interview_endpoint(token: str):
     }
 
 
-@app.post("/interviews/{token}/submit")
-async def submit_candidate_interview_endpoint(token: str, request: Request):
-    rec = job_service.store.get_interview_by_token(token)
-    if not rec:
-        return JSONResponse(status_code=404, content={"error": "Interview invitation not found"})
+from concurrent.futures import ThreadPoolExecutor
+import threading
 
-    form = await request.form()
+
+def _process_interview_submission(
+    token: str,
+    rec: dict,
+    saved_video_paths: list,
+    client_transcripts: list,
+    is_written_mode: bool,
+    proctoring_events: dict,
+):
     questions = rec.get("questions") or []
-    transcripts_raw = form.get("transcripts_json", "[]")
-    try:
-        client_transcripts = json.loads(transcripts_raw) if isinstance(transcripts_raw, str) else []
-    except Exception:
-        client_transcripts = []
 
-    is_written_mode = str(form.get("is_written", "false")).lower() in ("true", "1", "yes")
-    proctoring_raw = form.get("proctoring_events_json", "{}")
-    try:
-        proctoring_events = json.loads(proctoring_raw) if isinstance(proctoring_raw, str) else {}
-    except Exception:
-        proctoring_events = {}
-
-    # Save uploaded video/audio files (if provided) and analyze real video frames + audio
-    uploaded_videos = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
-    saved_video_paths = []
-    for idx, vid in enumerate(uploaded_videos):
-        ext = os.path.splitext(getattr(vid, "filename", "") or "answer.webm")[1] or ".webm"
-        vpath = os.path.join(VIDEO_UPLOAD_FOLDER, f"interview_{token}_q{idx+1}{ext}")
-        with open(vpath, "wb") as f_out:
-            f_out.write(await vid.read())
-        saved_video_paths.append(vpath)
-
-    cv_results_list = []
-    responses_eval = []
-
-    for idx, q_obj in enumerate(questions):
+    def _eval_one(idx, q_obj):
         q_text = q_obj.get("question", "") if isinstance(q_obj, dict) else str(q_obj)
         q_comp = q_obj.get("target_competency") if isinstance(q_obj, dict) else None
         fallback_txt = str(client_transcripts[idx]) if idx < len(client_transcripts) else ""
         vpath = saved_video_paths[idx] if idx < len(saved_video_paths) else (saved_video_paths[0] if saved_video_paths else None)
 
+        cv_res = None
         if vpath and not is_written_mode:
             cv_res = analyze_camera(duration=5, video_source=vpath, show_preview=False)
-            cv_results_list.append(cv_res)
             stt_res = transcribe_audio_file(vpath, fallback_text=fallback_txt)
         else:
             stt_res = {
@@ -590,7 +570,7 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
             }
 
         ans_eval = evaluate_spoken_answer(q_text, stt_res.get("transcript", ""), target_competency=q_comp)
-        responses_eval.append({
+        resp_item = {
             "question_id": q_obj.get("id", f"q{idx+1}") if isinstance(q_obj, dict) else f"q{idx+1}",
             "type": q_obj.get("type", "role_scenario") if isinstance(q_obj, dict) else "role_scenario",
             "target_competency": q_comp,
@@ -598,7 +578,25 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
             "transcript": stt_res.get("transcript", ""),
             "wpm": stt_res.get("wpm", 0.0),
             **ans_eval,
-        })
+        }
+        return idx, cv_res, resp_item
+
+    cv_results_list = []
+    responses_eval = [None] * len(questions)
+    if len(questions) > 1:
+        with ThreadPoolExecutor(max_workers=min(4, len(questions))) as pool_exec:
+            futs = [pool_exec.submit(_eval_one, i, q) for i, q in enumerate(questions)]
+            for fut in futs:
+                i, cv_r, resp_i = fut.result()
+                responses_eval[i] = resp_i
+                if cv_r is not None:
+                    cv_results_list.append(cv_r)
+    else:
+        for i, q in enumerate(questions):
+            _, cv_r, resp_i = _eval_one(i, q)
+            responses_eval[i] = resp_i
+            if cv_r is not None:
+                cv_results_list.append(cv_r)
 
     if is_written_mode or not cv_results_list:
         agg_cv = {
@@ -607,6 +605,7 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
             "confidence_score": 85.0 if is_written_mode else 84.25,
             "face_presence_pct": None if is_written_mode else 0.0,
             "multi_face_detected": False,
+            "integrity_status": "VERIFIED" if is_written_mode else "REVIEW_RECOMMENDED",
             "proctoring_flags": ["Written response mode"] if is_written_mode else ["No recorded video uploaded"],
             "analysis_source": "written" if is_written_mode else "fallback",
         }
@@ -617,12 +616,16 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
             for fl in (c.get("proctoring_flags") or []):
                 if fl != "Clean session" and fl not in all_flags:
                     all_flags.append(fl)
+        statuses = [c.get("integrity_status", "VERIFIED") for c in cv_results_list]
+        integ = "FLAGGED" if "FLAGGED" in statuses else ("REVIEW_RECOMMENDED" if "REVIEW_RECOMMENDED" in statuses else "VERIFIED")
         agg_cv = {
             "eye_contact_score": round(sum(c.get("eye_contact_score", 0.0) for c in cv_results_list) / n_cv, 1),
             "head_posture_score": round(sum(c.get("head_posture_score", 0.0) for c in cv_results_list) / n_cv, 1),
             "confidence_score": round(sum(c.get("confidence_score", 0.0) for c in cv_results_list) / n_cv, 1),
             "face_presence_pct": round(sum(c.get("face_presence_pct", 0.0) for c in cv_results_list) / n_cv, 1),
+            "downward_gaze_pct": round(sum(c.get("downward_gaze_pct", 0.0) for c in cv_results_list) / n_cv, 1),
             "multi_face_detected": any(c.get("multi_face_detected", False) for c in cv_results_list),
+            "integrity_status": integ,
             "proctoring_flags": all_flags or ["Clean session"],
             "analysis_source": "recorded_video",
         }
@@ -632,15 +635,19 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
     camera_drops = int(proctoring_events.get("camera_drops", 0) or 0)
     if tab_switches > 0:
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
-        flags.append(f"Tab switch detected ({tab_switches}x)")
+        flags.append(f"Tab switch / window blur detected ({tab_switches}x)")
         agg_cv["proctoring_flags"] = flags
+        if agg_cv.get("integrity_status") == "VERIFIED":
+            agg_cv["integrity_status"] = "REVIEW_RECOMMENDED"
     if camera_drops > 0:
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
         flags.append(f"Camera interrupted ({camera_drops}x)")
         agg_cv["proctoring_flags"] = flags
+        agg_cv["integrity_status"] = "FLAGGED"
     agg_cv["tab_switches"] = tab_switches
     agg_cv["camera_drops"] = camera_drops
     agg_cv["mic_verified"] = bool(proctoring_events.get("mic_verified", False))
+
     nlp_snap = rec.get("nlp_snapshot") or {}
     nlp_norm = float(nlp_snap.get("final_score") if nlp_snap.get("final_score") is not None else (float(nlp_snap.get("fit_score") or 75.0) / 100.0))
 
@@ -673,6 +680,54 @@ async def submit_candidate_interview_endpoint(token: str, request: Request):
         "final_verdict": final_verdict,
         "completed_at": updated.get("completed_at") if updated else None,
     }
+
+
+@app.post("/interviews/{token}/submit")
+async def submit_candidate_interview_endpoint(token: str, request: Request):
+    rec = job_service.store.get_interview_by_token(token)
+    if not rec:
+        return JSONResponse(status_code=404, content={"error": "Interview invitation not found"})
+
+    form = await request.form()
+    transcripts_raw = form.get("transcripts_json", "[]")
+    try:
+        client_transcripts = json.loads(transcripts_raw) if isinstance(transcripts_raw, str) else []
+    except Exception:
+        client_transcripts = []
+
+    is_written_mode = str(form.get("is_written", "false")).lower() in ("true", "1", "yes")
+    proctoring_raw = form.get("proctoring_events_json", "{}")
+    try:
+        proctoring_events = json.loads(proctoring_raw) if isinstance(proctoring_raw, str) else {}
+    except Exception:
+        proctoring_events = {}
+
+    uploaded_videos = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
+    saved_video_paths = []
+    for idx, vid in enumerate(uploaded_videos):
+        ext = os.path.splitext(getattr(vid, "filename", "") or "answer.webm")[1] or ".webm"
+        vpath = os.path.join(VIDEO_UPLOAD_FOLDER, f"interview_{token}_q{idx+1}{ext}")
+        with open(vpath, "wb") as f_out:
+            f_out.write(await vid.read())
+        saved_video_paths.append(vpath)
+
+    if saved_video_paths and not is_written_mode:
+        job_service.store.mark_interview_processing(token)
+        t = threading.Thread(
+            target=_process_interview_submission,
+            args=(token, rec, saved_video_paths, client_transcripts, is_written_mode, proctoring_events),
+            daemon=True,
+        )
+        t.start()
+        return {
+            "status": "processing",
+            "token": token,
+            "message": "Interview received and queued for AI + CV evaluation.",
+        }
+
+    return _process_interview_submission(
+        token, rec, saved_video_paths, client_transcripts, is_written_mode, proctoring_events
+    )
 
 
 @app.post("/interviews/{token}/decision")

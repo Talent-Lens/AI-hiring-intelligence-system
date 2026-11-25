@@ -346,6 +346,14 @@ class JobStore:
             )
             conn.commit()
 
+    def mark_interview_processing(self, token: str) -> None:
+        with self._get_conn() as conn:
+            conn.execute(
+                "UPDATE interviews SET status = 'processing' WHERE token = ?",
+                (token,),
+            )
+            conn.commit()
+
     def save_interview_submission(
         self,
         token: str,
