@@ -15,8 +15,8 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta
     # Set your Gemini model ID from your Google AI Studio model list (run `python scripts/list_models.py`)
     # Do not hard-code retired models. Inspect available models and set your active model ID below:
-    extraction_model: "gemini-3.8-flash"
-    evaluation_model: "gemini-3.8-flash"
+    extraction_model: "gemini-3-flash-preview"
+    evaluation_model: "gemini-3-flash-preview"
     max_output_tokens: 4096
     # Verified free tier baseline limits:
     # Deprecated models excluded: gemini-1.5-flash-8b, gemini-1.5-pro (deprecated on free tier)

@@ -101,7 +101,7 @@ flags:
 
 settings:
   enable_decision_layer: true # controls whether decision layer output and pool summary are generated
-  final_score_policy: "auto" # "legacy", "fit", or "auto" (default auto per Addendum B)
+  final_score_policy: "fit" # "legacy", "fit", or "auto"
   use_fit_score_as_final_score: false # legacy compatibility setting
   max_sync_llm_resumes: 10 # starting value
 

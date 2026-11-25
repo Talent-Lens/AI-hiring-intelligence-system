@@ -260,7 +260,11 @@ class LLMOrchestrator:
                     break
 
                 except ProviderDown as err:
+                    retries_used += 1
                     last_error = err
+                    if attempt < 1 and self.max_retries >= 1:
+                        time.sleep(self.retry_delay)
+                        continue
                     break
 
                 except Exception as err:

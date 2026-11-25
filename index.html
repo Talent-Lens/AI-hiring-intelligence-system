@@ -1378,6 +1378,14 @@
       try {
         currentJobId = data.job_id || null;
         var candidates = data.results || data.ranked_candidates || (data.nlp_analysis ? [data.nlp_analysis] : []);
+        candidates = candidates.slice().sort(function(a, b) {
+          var aFit = a.fit_score !== undefined ? Number(a.fit_score) : Number(a.final_score || 0) * 100;
+          var bFit = b.fit_score !== undefined ? Number(b.fit_score) : Number(b.final_score || 0) * 100;
+          var aVal = aFit <= 1 && a.fit_score === undefined ? aFit * 100 : aFit;
+          var bVal = bFit <= 1 && b.fit_score === undefined ? bFit * 100 : bFit;
+          return bVal - aVal;
+        });
+        candidates.forEach(function(c, i) { c.rank = i + 1; });
         rankedCandidatesList = candidates;
         selectedCandidateIndices.clear();
 
