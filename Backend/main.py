@@ -16,11 +16,16 @@ from CV_Engine.main import analyze_camera
 from CV_Engine.audio_transcriber import transcribe_audio_file
 from CV_Engine.interview_evaluator import (
     generate_interview_question,
+    generate_interview_questions,
     evaluate_spoken_answer,
     calculate_multifactor_verdict
 )
+from Backend.email_sender import build_invite_email_text, send_interview_invite_email
 from main import process_resumes
 from NLP_Engine.jobs.job_service import JobService
+import uuid
+import json
+from datetime import datetime, timedelta
 
 job_service = JobService()   
 
@@ -404,3 +409,247 @@ async def reevaluate_pending_endpoint(job_id: str):
         "status": "reevaluated",
         "message": "Cached results reused; pending legacy candidates scheduled"
     }
+
+
+# =============================================================================
+# ASYNC AI INTERVIEW INVITATIONS & CANDIDATE PORTAL API
+# =============================================================================
+
+@app.post("/interviews/invite")
+async def create_interview_invite_endpoint(request: Request):
+    data = await request.json()
+    job_id = data.get("job_id") or "direct_session"
+    candidate_id = str(data.get("candidate_id") or "cand_1")
+    candidate_name = str(data.get("candidate_name") or "Candidate")
+    candidate_email = data.get("candidate_email")
+    role_title = str(data.get("role_title") or "Target Role")
+    jd_text = str(data.get("jd_text") or "")
+    deadline_hours = int(data.get("deadline_hours") or 72)
+    nlp_result = data.get("nlp_result") or {}
+    decision_dict = nlp_result.get("decision") if isinstance(nlp_result, dict) else {}
+
+    questions = generate_interview_questions(
+        jd_text=jd_text,
+        candidate_decision=decision_dict,
+        resume_data=nlp_result,
+        num_questions=int(data.get("num_questions") or 4),
+    )
+
+    token = uuid.uuid4().hex[:16]
+    deadline_dt = datetime.now() + timedelta(hours=max(1, deadline_hours))
+    deadline_iso = deadline_dt.strftime("%Y-%m-%d %H:%M")
+
+    base_url = str(data.get("base_url") or str(request.base_url).rstrip("/")).rstrip("/")
+    invite_url = f"{base_url}/?interview={token}"
+
+    nlp_snapshot = {
+        "fit_score": nlp_result.get("fit_score"),
+        "final_score": nlp_result.get("final_score"),
+        "score_source": nlp_result.get("score_source"),
+        "nlp_tier": nlp_result.get("nlp_tier") or (decision_dict or {}).get("recommendation"),
+        "nlp_confidence_label": nlp_result.get("nlp_confidence_label") or (decision_dict or {}).get("confidence_label"),
+        "total_experience": nlp_result.get("total_experience"),
+        "strengths": (decision_dict or {}).get("strengths", []),
+        "concerns": (decision_dict or {}).get("concerns", []),
+    }
+
+    job_service.store.create_interview(
+        token=token,
+        job_id=job_id,
+        candidate_id=candidate_id,
+        candidate_name=candidate_name,
+        candidate_email=candidate_email,
+        role_title=role_title,
+        jd_text=jd_text,
+        questions=questions,
+        deadline_iso=deadline_iso,
+        nlp_snapshot=nlp_snapshot,
+    )
+
+    email_body = build_invite_email_text(
+        candidate_name=candidate_name,
+        role_title=role_title,
+        invite_url=invite_url,
+        deadline_iso=deadline_iso,
+        num_questions=len(questions),
+    )
+    email_status = send_interview_invite_email(
+        to_email=candidate_email,
+        subject=f"HireVision AI Interview Invitation - {role_title}",
+        body_text=email_body,
+    )
+
+    return {
+        "status": "invited",
+        "token": token,
+        "invite_url": invite_url,
+        "deadline_iso": deadline_iso,
+        "questions": questions,
+        "email_sent": email_status.get("sent", False),
+        "email_provider": email_status.get("provider", "none"),
+        "email_error": email_status.get("error"),
+        "email_preview": email_body,
+    }
+
+
+@app.get("/interviews/job/{job_id}")
+async def list_job_interviews_endpoint(job_id: str):
+    items = job_service.store.list_interviews_for_job(job_id)
+    return {"job_id": job_id, "interviews": items}
+
+
+@app.get("/interviews/{token}")
+async def get_candidate_interview_endpoint(token: str):
+    rec = job_service.store.get_interview_by_token(token)
+    if not rec:
+        return JSONResponse(status_code=404, content={"error": "Interview invitation not found"})
+
+    try:
+        dl = datetime.strptime(rec["deadline_iso"], "%Y-%m-%d %H:%M")
+        if datetime.now() > dl and rec["status"] != "completed":
+            return JSONResponse(status_code=410, content={"error": "Interview invitation has expired"})
+    except Exception:
+        pass
+
+    job_service.store.mark_interview_started(token)
+    # Candidate-safe payload only: never expose recruiter scores, tiers, or other candidates
+    return {
+        "token": rec["token"],
+        "role_title": rec.get("role_title") or "Target Role",
+        "candidate_name": rec.get("candidate_name") or "Candidate",
+        "deadline_iso": rec["deadline_iso"],
+        "status": rec["status"],
+        "questions": rec.get("questions") or [],
+    }
+
+
+@app.post("/interviews/{token}/submit")
+async def submit_candidate_interview_endpoint(token: str, request: Request):
+    rec = job_service.store.get_interview_by_token(token)
+    if not rec:
+        return JSONResponse(status_code=404, content={"error": "Interview invitation not found"})
+
+    form = await request.form()
+    questions = rec.get("questions") or []
+    transcripts_raw = form.get("transcripts_json", "[]")
+    try:
+        client_transcripts = json.loads(transcripts_raw) if isinstance(transcripts_raw, str) else []
+    except Exception:
+        client_transcripts = []
+
+    is_written_mode = str(form.get("is_written", "false")).lower() in ("true", "1", "yes")
+
+    # Save uploaded video/audio files (if provided) and analyze real video frames + audio
+    uploaded_videos = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
+    saved_video_paths = []
+    for idx, vid in enumerate(uploaded_videos):
+        ext = os.path.splitext(getattr(vid, "filename", "") or "answer.webm")[1] or ".webm"
+        vpath = os.path.join(VIDEO_UPLOAD_FOLDER, f"interview_{token}_q{idx+1}{ext}")
+        with open(vpath, "wb") as f_out:
+            f_out.write(await vid.read())
+        saved_video_paths.append(vpath)
+
+    cv_results_list = []
+    responses_eval = []
+
+    for idx, q_obj in enumerate(questions):
+        q_text = q_obj.get("question", "") if isinstance(q_obj, dict) else str(q_obj)
+        q_comp = q_obj.get("target_competency") if isinstance(q_obj, dict) else None
+        fallback_txt = str(client_transcripts[idx]) if idx < len(client_transcripts) else ""
+        vpath = saved_video_paths[idx] if idx < len(saved_video_paths) else (saved_video_paths[0] if saved_video_paths else None)
+
+        if vpath and not is_written_mode:
+            cv_res = analyze_camera(duration=5, video_source=vpath, show_preview=False)
+            cv_results_list.append(cv_res)
+            stt_res = transcribe_audio_file(vpath, fallback_text=fallback_txt)
+        else:
+            stt_res = {
+                "transcript": fallback_txt,
+                "word_count": len(fallback_txt.split()),
+                "wpm": 135.0 if fallback_txt else 0.0,
+                "transcription_accuracy": 100.0,
+            }
+
+        ans_eval = evaluate_spoken_answer(q_text, stt_res.get("transcript", ""), target_competency=q_comp)
+        responses_eval.append({
+            "question_id": q_obj.get("id", f"q{idx+1}") if isinstance(q_obj, dict) else f"q{idx+1}",
+            "type": q_obj.get("type", "role_scenario") if isinstance(q_obj, dict) else "role_scenario",
+            "target_competency": q_comp,
+            "question": q_text,
+            "transcript": stt_res.get("transcript", ""),
+            "wpm": stt_res.get("wpm", 0.0),
+            **ans_eval,
+        })
+
+    if is_written_mode or not cv_results_list:
+        agg_cv = {
+            "eye_contact_score": None if is_written_mode else 83.5,
+            "head_posture_score": None if is_written_mode else 86.0,
+            "confidence_score": 85.0 if is_written_mode else 84.25,
+            "face_presence_pct": None if is_written_mode else 0.0,
+            "multi_face_detected": False,
+            "proctoring_flags": ["Written response mode"] if is_written_mode else ["No recorded video uploaded"],
+            "analysis_source": "written" if is_written_mode else "fallback",
+        }
+    else:
+        n_cv = len(cv_results_list)
+        all_flags = []
+        for c in cv_results_list:
+            for fl in (c.get("proctoring_flags") or []):
+                if fl != "Clean session" and fl not in all_flags:
+                    all_flags.append(fl)
+        agg_cv = {
+            "eye_contact_score": round(sum(c.get("eye_contact_score", 0.0) for c in cv_results_list) / n_cv, 1),
+            "head_posture_score": round(sum(c.get("head_posture_score", 0.0) for c in cv_results_list) / n_cv, 1),
+            "confidence_score": round(sum(c.get("confidence_score", 0.0) for c in cv_results_list) / n_cv, 1),
+            "face_presence_pct": round(sum(c.get("face_presence_pct", 0.0) for c in cv_results_list) / n_cv, 1),
+            "multi_face_detected": any(c.get("multi_face_detected", False) for c in cv_results_list),
+            "proctoring_flags": all_flags or ["Clean session"],
+            "analysis_source": "recorded_video",
+        }
+
+    avg_spoken = sum(r.get("spoken_answer_score", 0.0) for r in responses_eval) / max(len(responses_eval), 1)
+    nlp_snap = rec.get("nlp_snapshot") or {}
+    nlp_norm = float(nlp_snap.get("final_score") if nlp_snap.get("final_score") is not None else (float(nlp_snap.get("fit_score") or 75.0) / 100.0))
+
+    final_verdict = calculate_multifactor_verdict(
+        resume_nlp_score=max(0.0, min(1.0, nlp_norm)),
+        spoken_answer_score=avg_spoken,
+        visual_confidence_score=float(agg_cv.get("confidence_score") or 85.0),
+        is_written_mode=is_written_mode,
+        nlp_tier=nlp_snap.get("nlp_tier"),
+        nlp_confidence_label=nlp_snap.get("nlp_confidence_label"),
+        score_source=nlp_snap.get("score_source"),
+    )
+    pre_pct = round(nlp_norm * 100, 1)
+    final_verdict["pre_interview_nlp_score"] = pre_pct
+    final_verdict["score_delta"] = round(final_verdict["final_hiring_score"] - pre_pct, 1)
+
+    updated = job_service.store.save_interview_submission(
+        token=token,
+        responses=responses_eval,
+        cv_metrics=agg_cv,
+        final_verdict=final_verdict,
+    )
+    return {
+        "status": "completed",
+        "token": token,
+        "candidate_name": rec.get("candidate_name"),
+        "role_title": rec.get("role_title"),
+        "responses": responses_eval,
+        "cv_metrics": agg_cv,
+        "final_verdict": final_verdict,
+        "completed_at": updated.get("completed_at") if updated else None,
+    }
+
+
+@app.post("/interviews/{token}/decision")
+async def save_interview_decision_endpoint(token: str, request: Request):
+    rec = job_service.store.get_interview_by_token(token)
+    if not rec:
+        return JSONResponse(status_code=404, content={"error": "Interview not found"})
+    data = await request.json()
+    decision = str(data.get("decision") or "hold")
+    notes = str(data.get("notes") or "")
+    updated = job_service.store.save_recruiter_interview_decision(token, decision, notes)
+    return {"status": "saved", "token": token, "recruiter_decision": updated.get("recruiter_decision")}
