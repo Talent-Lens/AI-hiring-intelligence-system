@@ -21,6 +21,7 @@ from CV_Engine.interview_evaluator import (
     calculate_multifactor_verdict
 )
 from Backend.email_sender import build_invite_email_text, build_invite_email_html, send_interview_invite_email
+from Backend.auth import hash_password, verify_password, create_access_token, verify_access_token
 from main import process_resumes
 from NLP_Engine.jobs.job_service import JobService
 import uuid
@@ -60,6 +61,76 @@ def serve_frontend():
 @app.get("/api/health")
 def health_check():
     return {"status": "ok"}
+
+
+# =============================================================================
+# RECRUITER AUTHENTICATION API (Sign Up, Sign In, Session Check)
+# =============================================================================
+
+@app.post("/auth/signup")
+async def auth_signup_endpoint(request: Request):
+    data = await request.json()
+    name = str(data.get("name") or "").strip()
+    email = str(data.get("email") or "").strip().lower()
+    company = str(data.get("company") or "").strip()
+    password = str(data.get("password") or "")
+
+    if not name or not email or "@" not in email or len(password) < 6:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Valid name, email, and password (min 6 characters) are required."}
+        )
+    if job_service.store.get_user_by_email(email):
+        return JSONResponse(status_code=409, content={"error": "An account with this email already exists."})
+
+    pw_hash, salt = hash_password(password)
+    user = job_service.store.create_user(
+        user_id=f"usr_{uuid.uuid4().hex[:12]}",
+        name=name,
+        email=email,
+        company=company,
+        password_hash=pw_hash,
+        salt=salt,
+    )
+    token = create_access_token(user)
+    return {
+        "token": token,
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"], "company": user["company"]},
+    }
+
+
+@app.post("/auth/login")
+async def auth_login_endpoint(request: Request):
+    data = await request.json()
+    email = str(data.get("email") or "").strip().lower()
+    password = str(data.get("password") or "")
+
+    user = job_service.store.get_user_by_email(email) if email else None
+    if not user or not verify_password(password, user["password_hash"], user["salt"]):
+        return JSONResponse(status_code=401, content={"error": "Invalid email or password."})
+
+    token = create_access_token(user)
+    return {
+        "token": token,
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"], "company": user["company"]},
+    }
+
+
+@app.get("/auth/me")
+async def auth_me_endpoint(request: Request):
+    auth_hdr = request.headers.get("Authorization", "")
+    token = auth_hdr.replace("Bearer ", "").strip() if auth_hdr.startswith("Bearer ") else ""
+    payload = verify_access_token(token)
+    if not payload:
+        return JSONResponse(status_code=401, content={"error": "Invalid or expired session"})
+    return {
+        "user": {
+            "id": payload["uid"],
+            "name": payload["name"],
+            "email": payload["email"],
+            "company": payload.get("company", ""),
+        }
+    }
 
 # Mount static files
 os.makedirs("static", exist_ok=True)

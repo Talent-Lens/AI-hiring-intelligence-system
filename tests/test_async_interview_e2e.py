@@ -94,3 +94,37 @@ def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch
     )
     assert r_dec.status_code == 200
     assert r_dec.json()["recruiter_decision"] == "proceed"
+
+
+def test_recruiter_auth_signup_login_and_me(tmp_path, monkeypatch):
+    monkeypatch.setattr(job_service, "store", JobStore(db_path=tmp_path / "test_auth.db"))
+    client = TestClient(app)
+
+    # 1. Signup
+    r_su = client.post(
+        "/auth/signup",
+        json={"name": "Pranjal", "email": "hirevision1803@gmail.com", "company": "HireVision", "password": "secret123"},
+    )
+    assert r_su.status_code == 200
+    tok = r_su.json()["token"]
+    assert r_su.json()["user"]["email"] == "hirevision1803@gmail.com"
+
+    # 2. Duplicate signup rejected
+    r_dup = client.post(
+        "/auth/signup",
+        json={"name": "Pranjal", "email": "hirevision1803@gmail.com", "company": "HireVision", "password": "secret123"},
+    )
+    assert r_dup.status_code == 409
+
+    # 3. Wrong password rejected
+    r_bad = client.post("/auth/login", json={"email": "hirevision1803@gmail.com", "password": "wrong"})
+    assert r_bad.status_code == 401
+
+    # 4. Login + /auth/me
+    r_li = client.post("/auth/login", json={"email": "hirevision1803@gmail.com", "password": "secret123"})
+    assert r_li.status_code == 200
+    tok2 = r_li.json()["token"]
+
+    r_me = client.get("/auth/me", headers={"Authorization": f"Bearer {tok2}"})
+    assert r_me.status_code == 200
+    assert r_me.json()["user"]["name"] == "Pranjal"

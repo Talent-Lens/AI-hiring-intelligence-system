@@ -359,14 +359,72 @@
           onkeydown="if(event.key==='Enter') ping()"/>
       </div>
       <button type="button" class="btn-ping" onclick="ping()">Connect</button>
+      <div id="navUserChip" style="display:none;align-items:center;gap:10px;margin-left:10px;">
+        <span id="navUserName" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);"></span>
+        <button type="button" onclick="logoutRecruiter()" style="background:rgba(255,255,255,0.06);border:1px solid var(--border);border-radius:6px;color:var(--muted);padding:5px 10px;font-family:var(--font-mono);font-size:0.68rem;cursor:pointer;">Sign Out</button>
+      </div>
     </div>
   </nav>
+
+  <!-- RECRUITER SIGN-IN / SIGN-UP OVERLAY (Bypassed automatically for ?interview= candidate links) -->
+  <div id="authOverlay" style="display:none;position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 20% 20%, rgba(182,255,59,0.10), transparent 45%), radial-gradient(circle at 80% 80%, rgba(0,212,255,0.10), transparent 45%), #09090f;overflow-y:auto;padding:32px 18px;">
+    <div style="max-width:920px;margin:40px auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px;align-items:center;background:rgba(19,19,29,0.88);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,0.10);border-radius:20px;padding:34px;box-shadow:0 30px 80px rgba(0,0,0,0.65);">
+      <!-- Left Brand & Value Column -->
+      <div style="padding-right:8px;">
+        <div style="font-family:var(--font-display);font-size:1.75rem;font-weight:800;letter-spacing:-0.02em;margin-bottom:10px;">Hire<span style="color:var(--accent);">Vision</span></div>
+        <div style="display:inline-block;font-family:var(--font-mono);font-size:0.68rem;letter-spacing:0.12em;text-transform:uppercase;color:var(--accent);background:rgba(182,255,59,0.10);border:1px solid rgba(182,255,59,0.3);padding:4px 10px;border-radius:99px;margin-bottom:16px;">AI Hiring Intelligence</div>
+        <h2 style="font-family:var(--font-display);font-size:1.45rem;line-height:1.25;margin-bottom:12px;color:#f9fafb;">Evidence-grounded screening &amp; proctored AI interviews.</h2>
+        <p style="font-size:0.86rem;color:#9ca3af;line-height:1.6;margin-bottom:20px;">Sign in to your recruiter workspace to rank candidates against role rubrics, send automated video interview invites, and review verified dossiers.</p>
+        <div style="display:flex;flex-direction:column;gap:10px;font-family:var(--font-mono);font-size:0.74rem;color:#d1d5db;">
+          <div style="display:flex;align-items:center;gap:10px;"><span style="color:var(--accent);">●</span> Verbatim quote verification &amp; PII redaction</div>
+          <div style="display:flex;align-items:center;gap:10px;"><span style="color:var(--accent2);">●</span> NLP-tailored 3–5 question async interviews</div>
+          <div style="display:flex;align-items:center;gap:10px;"><span style="color:var(--success);">●</span> Always-on camera, voice check &amp; cheat detection</div>
+        </div>
+      </div>
+
+      <!-- Right Auth Form Card -->
+      <div style="background:rgba(12,12,20,0.85);border:1px solid var(--border);border-radius:16px;padding:26px;">
+        <div style="display:flex;gap:8px;background:var(--surface2);padding:4px;border-radius:10px;margin-bottom:20px;border:1px solid var(--border);">
+          <button type="button" id="authTabLogin" onclick="switchAuthTab('login')" style="flex:1;padding:9px;border:none;border-radius:8px;background:var(--accent);color:#0a0a10;font-family:var(--font-mono);font-size:0.75rem;font-weight:700;cursor:pointer;">Sign In</button>
+          <button type="button" id="authTabSignup" onclick="switchAuthTab('signup')" style="flex:1;padding:9px;border:none;border-radius:8px;background:transparent;color:var(--muted);font-family:var(--font-mono);font-size:0.75rem;font-weight:700;cursor:pointer;">Create Account</button>
+        </div>
+
+        <div id="authSignupFields" style="display:none;">
+          <div style="margin-bottom:12px;">
+            <label style="font-size:0.68rem;">Full Name</label>
+            <input type="text" id="authName" placeholder="Pranjal Dalal" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 12px;font-size:0.84rem;">
+          </div>
+          <div style="margin-bottom:12px;">
+            <label style="font-size:0.68rem;">Company / Organization</label>
+            <input type="text" id="authCompany" placeholder="Acme Talent Inc." style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 12px;font-size:0.84rem;">
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <label style="font-size:0.68rem;">Work Email</label>
+          <input type="email" id="authEmail" placeholder="recruiter@company.com" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 12px;font-size:0.84rem;" onkeydown="if(event.key==='Enter') submitAuthForm()">
+        </div>
+
+        <div style="margin-bottom:16px;">
+          <label style="font-size:0.68rem;">Password</label>
+          <div style="position:relative;">
+            <input type="password" id="authPassword" placeholder="Minimum 6 characters" style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 44px 10px 12px;font-size:0.84rem;" onkeydown="if(event.key==='Enter') submitAuthForm()">
+            <button type="button" onclick="toggleAuthPassword()" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-family:var(--font-mono);font-size:0.68rem;cursor:pointer;">Show</button>
+          </div>
+        </div>
+
+        <div id="authErrorBox" style="display:none;margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(255,87,87,0.12);border:1px solid rgba(255,87,87,0.35);color:#fca5a5;font-family:var(--font-mono);font-size:0.74rem;"></div>
+
+        <button type="button" id="authSubmitBtn" onclick="submitAuthForm()" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;font-size:0.86rem;">Sign In to Workspace →</button>
+      </div>
+    </div>
+  </div>
 
   <div class="wrapper">
     <div class="hero">
       <div class="hero-label">Powered by Computer Vision + NLP</div>
       <h1>Your interview,<br><em>objectively scored</em></h1>
-      <p>Upload your resume, answer a question on camera, and get an AI-powered hiring decision.</p>
+      <p>Screen resumes with rubric-grounded AI, send proctored async interviews, and review objective hiring dossiers.</p>
 
       <div class="steps-track">
         <div class="step-node">
@@ -3150,7 +3208,128 @@
       }
     }
 
-    window.addEventListener('DOMContentLoaded', initCandidatePortalIfToken);
+    // =========================================================================
+    // RECRUITER AUTHENTICATION GATE
+    // =========================================================================
+    let authMode = 'login';
+
+    function switchAuthTab(mode) {
+      authMode = mode;
+      var loginBtn = document.getElementById('authTabLogin');
+      var signupBtn = document.getElementById('authTabSignup');
+      var signupFields = document.getElementById('authSignupFields');
+      var submitBtn = document.getElementById('authSubmitBtn');
+      var errBox = document.getElementById('authErrorBox');
+      if (errBox) errBox.style.display = 'none';
+      if (mode === 'signup') {
+        loginBtn.style.background = 'transparent';
+        loginBtn.style.color = 'var(--muted)';
+        signupBtn.style.background = 'var(--accent)';
+        signupBtn.style.color = '#0a0a10';
+        signupFields.style.display = 'block';
+        submitBtn.textContent = 'Create Recruiter Account →';
+      } else {
+        signupBtn.style.background = 'transparent';
+        signupBtn.style.color = 'var(--muted)';
+        loginBtn.style.background = 'var(--accent)';
+        loginBtn.style.color = '#0a0a10';
+        signupFields.style.display = 'none';
+        submitBtn.textContent = 'Sign In to Workspace →';
+      }
+    }
+
+    function toggleAuthPassword() {
+      var inp = document.getElementById('authPassword');
+      if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    function applyLoggedInUser(user) {
+      var overlay = document.getElementById('authOverlay');
+      if (overlay) overlay.style.display = 'none';
+      var chip = document.getElementById('navUserChip');
+      var nameEl = document.getElementById('navUserName');
+      if (chip && nameEl && user) {
+        nameEl.textContent = user.name + (user.company ? (' • ' + user.company) : '');
+        chip.style.display = 'flex';
+      }
+    }
+
+    async function submitAuthForm() {
+      var errBox = document.getElementById('authErrorBox');
+      if (errBox) errBox.style.display = 'none';
+      var email = (document.getElementById('authEmail').value || '').trim();
+      var password = document.getElementById('authPassword').value || '';
+      var payload = { email: email, password: password };
+      var endpoint = '/auth/login';
+      if (authMode === 'signup') {
+        endpoint = '/auth/signup';
+        payload.name = (document.getElementById('authName').value || '').trim();
+        payload.company = (document.getElementById('authCompany').value || '').trim();
+      }
+      var btn = document.getElementById('authSubmitBtn');
+      btn.disabled = true;
+      BASE = getApiBase();
+      try {
+        var res = await fetch(BASE + endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        var d = await res.json();
+        if (!res.ok) {
+          if (errBox) {
+            errBox.textContent = d.error || 'Authentication failed.';
+            errBox.style.display = 'block';
+          }
+          return;
+        }
+        localStorage.setItem('hv_auth_token', d.token);
+        applyLoggedInUser(d.user);
+      } catch (e) {
+        if (errBox) {
+          errBox.textContent = 'Network error: ' + e.message;
+          errBox.style.display = 'block';
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function logoutRecruiter() {
+      localStorage.removeItem('hv_auth_token');
+      var chip = document.getElementById('navUserChip');
+      if (chip) chip.style.display = 'none';
+      var overlay = document.getElementById('authOverlay');
+      if (overlay) overlay.style.display = 'block';
+    }
+
+    async function initAuthGate() {
+      var params = new URLSearchParams(window.location.search);
+      if (params.get('interview')) return; // Candidate portal links never require recruiter login
+      var tok = localStorage.getItem('hv_auth_token');
+      if (!tok) {
+        document.getElementById('authOverlay').style.display = 'block';
+        return;
+      }
+      BASE = getApiBase();
+      try {
+        var res = await fetch(BASE + '/auth/me', {
+          headers: { 'Authorization': 'Bearer ' + tok }
+        });
+        if (res.ok) {
+          var d = await res.json();
+          applyLoggedInUser(d.user);
+          return;
+        }
+      } catch (e) {}
+      localStorage.removeItem('hv_auth_token');
+      document.getElementById('authOverlay').style.display = 'block';
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      initAuthGate();
+      initCandidatePortalIfToken();
+    });
   </script>
 </body>
 </html>

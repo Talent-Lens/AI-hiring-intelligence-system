@@ -99,6 +99,17 @@ class JobStore:
                     completed_at TEXT
                 )
             """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT UNIQUE NOT NULL,
+                    company TEXT,
+                    password_hash TEXT NOT NULL,
+                    salt TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
             conn.commit()
 
     def create_job(self, job_id: str, title: str, jd_text: str, hiring_brief: Optional[dict], total_resumes: int, criteria: list, blind_mode: bool = False):
@@ -396,3 +407,24 @@ class JobStore:
             )
             conn.commit()
         return self.get_interview_by_token(token)
+
+    def create_user(
+        self, user_id: str, name: str, email: str, company: str, password_hash: str, salt: str
+    ) -> dict:
+        now = datetime.now().isoformat()
+        email_clean = email.strip().lower()
+        with self._get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO users (id, name, email, company, password_hash, salt, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, name.strip(), email_clean, (company or "").strip(), password_hash, salt, now),
+            )
+            conn.commit()
+        return self.get_user_by_email(email_clean)
+
+    def get_user_by_email(self, email: str) -> Optional[dict]:
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+            return dict(row) if row else None
