@@ -24,7 +24,7 @@ providers:
       requests_per_minute: 15
       tokens_per_minute: 1000000 # UNVERIFIED: depends on project tier
       requests_per_day: 1500
-    timeout_seconds: 20
+    timeout_seconds: 35
     temperature: 0.0
 
   fallback:

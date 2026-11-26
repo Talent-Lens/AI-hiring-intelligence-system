@@ -66,7 +66,8 @@ class GeminiProvider(LLMProvider):
             "generationConfig": {
                 "temperature": self.temperature,
                 "responseMimeType": "application/json",
-                "maxOutputTokens": self.max_output_tokens
+                "maxOutputTokens": self.max_output_tokens,
+                "thinkingConfig": {"thinkingBudget": 0}
             }
         }
         if system_prompt:
