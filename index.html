@@ -170,13 +170,13 @@
     .insights-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 24px; }
     @media (max-width: 600px) { .insights-grid { grid-template-columns: 1fr; } }
     .insight-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-    .insight-card h4 { font-family: var(--font-mono); font-size: 0.63rem; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 12px; }
+    .insight-card h4 { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 12px; font-weight: 700; }
     .insight-card h4.strength { color: var(--success); }
     .insight-card h4.weakness { color: var(--danger); }
     .insight-card h4.recommendation { color: var(--accent2); }
-    .insight-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
-    .insight-list li { font-size: 0.8rem; color: var(--muted); font-weight: 300; line-height: 1.5; padding-left: 14px; position: relative; }
-    .insight-list li::before { content: '→'; position: absolute; left: 0; color: var(--muted); font-family: var(--font-mono); font-size: 0.65rem; }
+    .insight-list { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+    .insight-list li { font-size: 0.85rem; color: var(--text); font-weight: 400; line-height: 1.55; padding-left: 16px; position: relative; }
+    .insight-list li::before { content: '→'; position: absolute; left: 0; color: var(--accent); font-family: var(--font-mono); font-size: 0.72rem; }
 
     .score-bar-wrap { margin-bottom: 20px; }
     .score-bar-label { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.7rem; color: var(--muted); margin-bottom: 6px; }
@@ -1923,7 +1923,7 @@
       var notesInput = document.getElementById('candidateNotesInput');
       if (notesInput) notesInput.value = currentAct.notes || '';
 
-      // Verbatim Evidence Quotes with Highlighted Spans (deduplicated & clean)
+      // Verbatim Evidence Quotes with Highlighted Spans (deduplicated, filtered, max 3 cards)
       var evidenceContainer = document.getElementById('drawerEvidenceSpans');
       if (evidenceContainer) {
         evidenceContainer.innerHTML = '';
@@ -1932,29 +1932,29 @@
         var quotesList = [];
         rawQuotesList.forEach(function(item) {
           var qStr = (item.quote || item.resume_evidence || '').trim();
+          var rawReq = (item.requirement || item.job_requirement || item.competency || '').trim();
+          if (/^#+\s*job description/i.test(rawReq)) return;
           var qKey = qStr.toLowerCase();
-          if (qStr && !seenQuotes.has(qKey)) {
+          if (qStr && qStr.length >= 12 && !seenQuotes.has(qKey)) {
             seenQuotes.add(qKey);
             quotesList.push(item);
           }
         });
-        quotesList = quotesList.slice(0, 4);
+        quotesList = quotesList.slice(0, 3);
         if (quotesList.length > 0) {
           quotesList.forEach(function(item) {
             var card = document.createElement('div');
             card.className = 'evidence-card';
-            var rawReq = (item.requirement || item.job_requirement || item.competency || 'Competency Evidence').replace(/^[\-\•\s]+/, '').trim();
+            var rawReq = (item.requirement || item.job_requirement || item.competency || 'Competency Evidence').replace(/^[#\-\•\s]+/, '').trim();
             var req = rawReq.length > 75 ? (rawReq.slice(0, 72) + '...') : rawReq;
             var rawQuote = item.quote || item.resume_evidence || '';
             var maskedQuote = maskPii(rawQuote);
-            var highlighted = '<mark class="evidence-highlight">' + maskedQuote + '</mark>';
             var verified = item.verified !== undefined ? item.verified : true;
             var vBadge = verified ? '<span style="color:var(--success);font-weight:bold;">[VERIFIED]</span>' : '<span style="color:var(--danger);font-weight:bold;">[UNVERIFIED]</span>';
 
             card.innerHTML = 
               '<div class="ev-req" style="text-transform:none;letter-spacing:0;">' + req + ' ' + vBadge + '</div>' +
-              '<div class="ev-proof">" ' + highlighted + ' "</div>' +
-              '<div class="ev-reason">Source: ' + (item.source || 'Resume Experience Context') + '</div>';
+              '<div class="ev-proof" style="color:var(--text);">"' + maskedQuote + '"</div>';
             evidenceContainer.appendChild(card);
           });
         } else {
@@ -1962,12 +1962,15 @@
         }
       }
 
-      // Competency Evaluation Table
+      // Competency Evaluation Table (only shown when real AI rubric evaluations exist)
+      var compSection = document.getElementById('drawerCompetencySection');
       var compTable = document.getElementById('drawerCompetencyTable');
       if (compTable) {
         compTable.innerHTML = '';
-        var comps = decision.competencies || nlp.competencies || [];
+        var comps = decision.competency_evaluations || decision.competencies || nlp.competencies || [];
+        var perCompCredit = (decision.score_breakdown && decision.score_breakdown.per_competency_credit) || null;
         if (comps.length > 0) {
+          if (compSection) compSection.style.display = 'block';
           comps.forEach(function(c) {
             var row = document.createElement('tr');
             var vStatus = c.quote_verified ? '<span style="color:var(--success);">Verified</span>' : (c.verification_source === 'contradicted' ? '<span style="color:var(--danger);">Contradicted</span>' : '<span style="color:var(--accent3);">Unverified</span>');
@@ -1980,28 +1983,25 @@
               '<td>' + ((c.credit !== undefined ? Number(c.credit).toFixed(2) : '1.00')) + '</td>';
             compTable.appendChild(row);
           });
+        } else if (!isLegacy && perCompCredit && Object.keys(perCompCredit).length > 0) {
+          if (compSection) compSection.style.display = 'block';
+          Object.keys(perCompCredit).forEach(function(cName) {
+            var cr = Number(perCompCredit[cName]);
+            var lvl = cr >= 0.9 ? 'strong' : cr >= 0.7 ? 'good' : cr >= 0.35 ? 'partial' : 'not_evidenced';
+            var vBadge = cr >= 0.4 ? '<span style="color:var(--success);">Verified</span>' : '<span style="color:var(--muted);">Not Evidenced</span>';
+            var row = document.createElement('tr');
+            row.innerHTML =
+              '<td style="font-weight:600;color:var(--text);">' + cName + '</td>' +
+              '<td>' + lvl + '</td>' +
+              '<td>' + lvl + '</td>' +
+              '<td>' + vBadge + '</td>' +
+              '<td>' + Math.round(cr * 4) + ' / 4</td>' +
+              '<td>' + cr.toFixed(2) + '</td>';
+            compTable.appendChild(row);
+          });
         } else {
-          // Fallback from demonstrated skills
-          var demo = nlp.demonstrated_skills || {};
-          var dKeys = Object.keys(demo);
-          if (dKeys.length > 0) {
-            dKeys.forEach(function(k) {
-              var row = document.createElement('tr');
-              row.innerHTML = 
-                '<td style="font-weight:600;color:var(--text);">' + k + '</td>' +
-                '<td>evidenced</td>' +
-                '<td>evidenced</td>' +
-                '<td><span style="color:var(--success);">Verified</span></td>' +
-                '<td>3 / 4</td>' +
-                '<td>1.00</td>';
-              compTable.appendChild(row);
-            });
-          } else {
-            var compMsg = isLegacy ? 
-              'AI competency evaluation requires LLM connection. Currently using rule-based scoring.' : 
-              'No individual competency entries available.';
-            compTable.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);font-family:var(--font-mono);padding:14px;">' + compMsg + '</td></tr>';
-          }
+          // In legacy mode, hide redundant table (Skill Breakdown chips below already show Proven/Listed/Missing)
+          if (compSection) compSection.style.display = 'none';
         }
       }
 
@@ -2061,33 +2061,20 @@
         missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing skills! Candidate satisfies all required competencies.</span>';
       }
 
-      // 4. Semantic Evidence Cards (Legacy)
+      // 4. Keep legacy semanticEvidenceSection hidden so quotes are never duplicated
       var evSection = document.getElementById('semanticEvidenceSection');
-      var evList = document.getElementById('evidenceCardsList');
-      if (evList) {
-        evList.innerHTML = '';
-        var evidenceItems = nlp.semantic_evidence || [];
-        if (evidenceItems && evidenceItems.length > 0) {
-          if (evSection) evSection.style.display = 'block';
-          evidenceItems.forEach(function(item) {
-            var card = document.createElement('div');
-            card.className = 'evidence-card';
-            var scorePct = Math.round((item.score || 0) * 100);
-            card.innerHTML = 
-              '<div class="ev-req">Requirement: ' + item.job_requirement + '</div>' +
-              '<div class="ev-proof">" ' + item.resume_evidence + ' "</div>' +
-              '<div class="ev-reason">Alignment: ' + item.reason + ' (' + scorePct + '% semantic match)</div>';
-            evList.appendChild(card);
-          });
-        } else if (evSection) {
-          evSection.style.display = 'none';
-        }
-      }
+      if (evSection) evSection.style.display = 'none';
 
-      // 5. Deep Insights
+      // 5. Deep Insights (prefer AI decision strengths/concerns when available, clean formatting)
       var insights = nlp.candidate_insights || {};
-      renderInsightList('strengthsList', insights.strengths || []);
-      renderInsightList('weaknessesList', insights.weaknesses || []);
+      var aiStrengths = (decision.strengths || []).map(function(s) {
+        return typeof s === 'string' ? s : ((s.competency_name ? (s.competency_name + ': ') : '') + (s.summary || ''));
+      }).filter(Boolean);
+      var aiConcerns = (decision.concerns || []).map(function(c) {
+        return typeof c === 'string' ? c : ((c.competency_name ? (c.competency_name + ': ') : '') + (c.summary || ''));
+      }).filter(Boolean);
+      renderInsightList('strengthsList', aiStrengths.length > 0 ? aiStrengths : (insights.strengths || []));
+      renderInsightList('weaknessesList', aiConcerns.length > 0 ? aiConcerns : (insights.weaknesses || []));
       renderInsightList('recommendationsList', insights.recommendations || []);
     }
 
@@ -2108,8 +2095,9 @@
         return;
       }
       items.forEach(function(txt) {
+        var cleanTxt = String(txt || '').replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF]\s*/u, '').trim();
         var li = document.createElement('li');
-        li.textContent = txt;
+        li.textContent = cleanTxt;
         el.appendChild(li);
       });
     }
