@@ -140,11 +140,25 @@ class RubricBuilder:
                 "overlaps_with": []
             })
 
+        # Genuine taxonomy aliases that must not be double-counted when stated
+        TAXONOMY_ALIAS_GROUPS = [
+            {"git", "version control (git)", "version control"},
+            {"communication", "communication & teamwork"},
+        ]
+
+        def _is_alias_already_stated(rubric_name_lower: str) -> bool:
+            if rubric_name_lower in stated_names_lower:
+                return True
+            for grp in TAXONOMY_ALIAS_GROUPS:
+                if rubric_name_lower in grp and any(s in grp for s in stated_names_lower):
+                    return True
+            return False
+
         # 2. Add Inferred Competencies from Rubric
         for r_comp in rubric.competencies:
             r_name_lower = r_comp.name.lower().strip()
-            # Avoid duplicating a competency already stated exactly
-            if r_name_lower in stated_names_lower:
+            # Avoid duplicating a competency already stated exactly or via genuine alias
+            if _is_alias_already_stated(r_name_lower):
                 continue
 
             adjusted_weight = round(r_comp.weight * inferred_mult, 2)

@@ -33,7 +33,7 @@ providers:
     # Updated to active Groq free tier model roster (llama-3.1/3.3 retired from free tier)
     extraction_model: "openai/gpt-oss-20b"
     evaluation_model: "openai/gpt-oss-120b"
-    max_output_tokens: 950
+    max_output_tokens: 4096
     # Verified free tier baseline limits:
     rate_limits:
       requests_per_minute: 30

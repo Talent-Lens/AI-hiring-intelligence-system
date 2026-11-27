@@ -27,7 +27,10 @@ def are_skills_similar(skill1, skill2, threshold=0.65):
     return similarity >= threshold
 
 
+from NLP_Engine.skill_synonyms import are_distinct_siblings
+
 SEMANTIC_MATCH_BLACKLIST = {("sql", "sap"), ("sales", "scala"), ("r", "c"), ("go", "c")}
+
 
 def find_semantic_skill_matches(required_skills, resume_skills, threshold=0.70):  # raise to 0.70
     semantic_matches = {}
@@ -38,7 +41,7 @@ def find_semantic_skill_matches(required_skills, resume_skills, threshold=0.70):
             if req_skill == res_skill or len(res_skill) < 4:
                 continue
             pair = tuple(sorted([req_skill, res_skill]))
-            if pair in SEMANTIC_MATCH_BLACKLIST:
+            if pair in SEMANTIC_MATCH_BLACKLIST or are_distinct_siblings(req_skill, res_skill):
                 continue
             if are_skills_similar(req_skill, res_skill, threshold):
                 semantic_matches[req_skill] = res_skill

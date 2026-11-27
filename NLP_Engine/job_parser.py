@@ -99,7 +99,7 @@ def extract_skills(text: str) -> list:
     # Remove anything on the blacklist
     extracted = {s for s in extracted if s not in BLACKLIST_SKILLS}
 
-    return list(extracted)
+    return sorted(extracted)
 
 
 # ----------------------------
@@ -377,7 +377,7 @@ def build_job_data(job_text: str) -> dict:
             current_mode = None
         sentence_context.append(current_mode)
 
-    extracted_skills = set(extract_skills(job_text_clean))
+    extracted_skills = sorted(extract_skills(job_text_clean))
 
     required_skills = set()
     preferred_skills = set()

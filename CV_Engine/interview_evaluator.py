@@ -355,16 +355,18 @@ def calculate_multifactor_verdict(
     is_written_mode=False,
     nlp_tier=None,
     nlp_confidence_label=None,
-    score_source=None
+    score_source=None,
+    cv_metrics: Optional[Dict[str, Any]] = None,
 ):
     """
     Aggregates multi-factor signals into a final objective HireVision hiring recommendation.
     Camera Mode:  Resume NLP Match (40%) + Spoken Answer Quality (40%) + CV Visual Confidence (20%).
     Written Mode: Resume NLP Match (55%) + Written Technical Answer (45%). (CV Visual metrics N/A).
-    Addendum B5:
+    Addendum B5 + Proctoring Integrity:
     - If nlp_tier == 'not_eligible': verdict cannot be a positive recommendation whatever other scores are.
     - If nlp_confidence_label == 'low' or score_source == 'legacy': verdict carries a needs-human-review note.
-    - Missing fields behave backward-compatibly.
+    - If CV/browser proctoring detects suspicious activity (multiple faces, phone, tab switches, camera drops),
+      the verdict flags integrity_flagged / integrity_status and alerts the recruiter.
     """
     if is_written_mode:
         final_weighted_score = round(
@@ -413,7 +415,40 @@ def calculate_multifactor_verdict(
         needs_human_review = True
         review_reasons.append("rule-based legacy scoring fallback")
 
-    if needs_human_review and not is_not_eligible:
+    # Proctoring / Anti-Cheating Integrity Check
+    cvm = cv_metrics or {}
+    integrity_status = str(cvm.get("integrity_status") or "VERIFIED").upper()
+    proctoring_flags = [
+        f for f in (cvm.get("proctoring_flags") or [])
+        if f and f != "Clean session"
+    ]
+    multi_face = bool(cvm.get("multi_face_detected", False))
+    phone_det = bool(cvm.get("phone_detected", False))
+    tab_sw = int(cvm.get("tab_switches", 0) or 0)
+    cam_dr = int(cvm.get("camera_drops", 0) or 0)
+
+    integrity_flagged = (
+        integrity_status == "FLAGGED"
+        or multi_face
+        or phone_det
+        or cam_dr > 0
+        or tab_sw >= 2
+    )
+    if integrity_flagged and integrity_status != "FLAGGED":
+        integrity_status = "FLAGGED"
+
+    if integrity_flagged or integrity_status == "REVIEW_RECOMMENDED" or tab_sw > 0:
+        needs_human_review = True
+        flag_summary = "; ".join(proctoring_flags) if proctoring_flags else f"Integrity status: {integrity_status}"
+        if integrity_flagged and not is_not_eligible:
+            if verdict == "STRONG HIRE":
+                verdict = "FLAGGED - HUMAN REVIEW REQUIRED"
+                verdict_badge = "flagged"
+            recommendation = f"INTEGRITY ALERT ({flag_summary}). {recommendation}"
+        elif not is_not_eligible:
+            recommendation += f" [PROCTORING REVIEW: {flag_summary}]"
+
+    if needs_human_review and not is_not_eligible and review_reasons:
         review_note = f" [NEEDS HUMAN REVIEW: Scored with {', '.join(review_reasons)}]"
         recommendation += review_note
 
@@ -424,6 +459,9 @@ def calculate_multifactor_verdict(
         "recommendation": recommendation,
         "is_written_mode": is_written_mode,
         "needs_human_review": needs_human_review,
+        "integrity_status": integrity_status,
+        "integrity_flagged": integrity_flagged,
+        "proctoring_flags": proctoring_flags or ["Clean session"],
         "nlp_tier": nlp_tier,
         "nlp_confidence_label": nlp_confidence_label,
         "score_source": score_source,

@@ -125,46 +125,46 @@ class LLMOrchestrator:
         """
         from NLP_Engine.llm.cache import is_mock_identifier
 
-        primary_provider_name = self.providers[0].name if self.providers else "unknown"
-        is_primary_mock = is_mock_identifier(primary_provider_name)
-        primary_cache_key = LLMCache.compute_key(
-            task_name=task_name,
-            prompt_version=prompt_version,
-            schema_version=SCHEMA_VERSION,
-            input_text=prompt,
-            provider=primary_provider_name
-        )
-
-        # 1. Check cache for primary provider
+        # 1. Check cache across providers in priority order (deterministic reuse even after failover)
         if self.cache_enabled:
-            cached_entry = None
-            if is_primary_mock:
-                cached_entry = self.mock_cache.get(primary_cache_key)
-            else:
-                cached_entry = self.cache.get(primary_cache_key, caller_provider=primary_provider_name)
-
-            if cached_entry:
-                resp_dict, cached_model = cached_entry
-                try:
-                    obj = schema.model_validate(resp_dict)
-                    usage = {
-                        "latency_ms": 0.0,
-                        "cache_hit": True,
-                        "model": cached_model,
-                        "provider": "cache",
-                        "retries": 0
-                    }
-                    LLMObservability.log_call(
-                        task_name=task_name,
-                        provider="cache",
-                        model=cached_model,
-                        latency_ms=0.0,
-                        success=True,
-                        cache_hit=True
-                    )
-                    return obj, usage
-                except Exception:
-                    pass
+            for prov in self.providers:
+                prov_name = prov.name
+                is_prov_mock = is_mock_identifier(prov_name)
+                prov_model = getattr(prov, "default_eval_model", "") if "eval" in task_name.lower() else getattr(prov, "default_extraction_model", "")
+                prov_cache_key = LLMCache.compute_key(
+                    task_name=task_name,
+                    prompt_version=f"{prompt_version}:{prov_model}" if prov_model else prompt_version,
+                    schema_version=SCHEMA_VERSION,
+                    input_text=prompt,
+                    provider=prov_name
+                )
+                cached_entry = (
+                    self.mock_cache.get(prov_cache_key)
+                    if is_prov_mock
+                    else self.cache.get(prov_cache_key, caller_provider=prov_name)
+                )
+                if cached_entry:
+                    resp_dict, cached_model = cached_entry
+                    try:
+                        obj = schema.model_validate(resp_dict)
+                        usage = {
+                            "latency_ms": 0.0,
+                            "cache_hit": True,
+                            "model": cached_model,
+                            "provider": "cache",
+                            "retries": 0
+                        }
+                        LLMObservability.log_call(
+                            task_name=task_name,
+                            provider="cache",
+                            model=cached_model,
+                            latency_ms=0.0,
+                            success=True,
+                            cache_hit=True
+                        )
+                        return obj, usage
+                    except Exception:
+                        pass
 
         # 2. Iterate through provider chain
         last_error = None
@@ -189,22 +189,24 @@ class LLMOrchestrator:
                     usage["retries"] = retries_used
                     usage["fallback_used"] = (prov_idx > 0)
 
-                    # Store in cache
+                    # Store in cache (using identical model key calculation as lookup)
                     if self.cache_enabled:
+                        key_model = getattr(provider, "default_eval_model", "") if "eval" in task_name.lower() else getattr(provider, "default_extraction_model", "")
+                        stored_model = usage.get("model", "") or key_model
                         prov_key = LLMCache.compute_key(
                             task_name=task_name,
-                            prompt_version=prompt_version,
+                            prompt_version=f"{prompt_version}:{key_model}" if key_model else prompt_version,
                             schema_version=SCHEMA_VERSION,
                             input_text=prompt,
                             provider=provider.name
                         )
                         if is_mock_identifier(provider.name):
-                            self.mock_cache[prov_key] = (validated_obj.model_dump(), usage.get("model", ""))
+                            self.mock_cache[prov_key] = (validated_obj.model_dump(), stored_model)
                         else:
                             self.cache.set(
                                 cache_key=prov_key,
                                 task_name=task_name,
-                                model=usage.get("model", ""),
+                                model=stored_model,
                                 response_dict=validated_obj.model_dump(),
                                 provider=provider.name
                             )

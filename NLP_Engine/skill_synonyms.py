@@ -4,6 +4,28 @@
 # two different strings for the same concept.
 # =============================================================================
 
+# Distinct technologies within the same family must NOT be treated as interchangeable synonyms
+DISTINCT_TECH_SIBLING_GROUPS = [
+    {"mysql", "postgresql", "mongodb", "redis", "sqlite", "oracle", "mariadb", "cassandra", "dynamodb", "elasticsearch", "cockroachdb"},
+    {"aws", "gcp", "azure"},
+    {"react", "next.js", "angular", "vue", "svelte", "nuxt.js"},
+    {"java", "c", "c++", "c#", "python", "go", "rust", "javascript", "typescript", "kotlin", "swift", "ruby", "php"},
+    {"flask", "fastapi", "django", "express", "spring boot", "spring", "laravel", "rails"},
+]
+
+
+def are_distinct_siblings(skill1: str, skill2: str) -> bool:
+    """Returns True when two skills are distinct technologies in the same family (e.g. mysql vs postgresql)."""
+    s1 = skill1.lower().strip()
+    s2 = skill2.lower().strip()
+    if s1 == s2:
+        return False
+    for grp in DISTINCT_TECH_SIBLING_GROUPS:
+        if s1 in grp and s2 in grp:
+            return True
+    return False
+
+
 # The single source of truth: variant -> canonical
 CANONICAL_MAP = {
     # ── Tech: Frameworks / Tools ──────────────────────────────────────────────
@@ -336,7 +358,7 @@ def normalize_skills(extracted_skills):
         canonical = CANONICAL_MAP.get(skill_lower, skill_lower)
         normalized.add(canonical)
 
-    return list(normalized)
+    return sorted(normalized)
 
 
 # =============================================================================

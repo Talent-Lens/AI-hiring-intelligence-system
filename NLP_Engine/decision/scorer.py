@@ -1,8 +1,15 @@
 # NLP_Engine/decision/scorer.py
 import yaml
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 from .schemas import ScoreBreakdown
+
+
+def round_half_up(value: float, decimals: int = 2) -> float:
+    """Deterministic ROUND_HALF_UP rounding policy (no truncation, no banker's rounding)."""
+    q = Decimal("1") if decimals == 0 else Decimal("1." + "0" * decimals)
+    return float(Decimal(str(float(value))).quantize(q, rounding=ROUND_HALF_UP))
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 SCORING_CONFIG_PATH = ROOT_DIR / "config" / "scoring.yaml"
@@ -68,6 +75,14 @@ def calculate_legacy_signal(
     candidate_evaluations: Optional[List[Any]] = None,
     config: Optional[dict] = None
 ) -> float:
+    """
+    Computes the Experience & Legacy Signal component (0.0-1.0, 10% weight in Fit Score).
+
+    Combines normalized chunk-level semantic similarity (or whole-document semantic
+    score when chunk scores are absent) with the legacy rule-based skill overlap score
+    (50/50 when rule scoring is applicable, otherwise semantic-only), then clips to
+    the configured [min_contribution, max_contribution] range ([0.40, 0.85] default).
+    """
     cfg = config or load_scoring_config()
     legacy_sig_cfg = cfg.get("legacy_signal", {})
 
@@ -128,8 +143,14 @@ def compute_scores(
         "good": 0.8,
         "transferable": 0.6,
         "partial": 0.4,
+        "mentioned_only": 0.4,
+        "direct_proven": 1.0,
         "not_evidenced": 0.0
     })
+    if "mentioned_only" not in match_credit_map:
+        match_credit_map["mentioned_only"] = 0.4
+    if "direct_proven" not in match_credit_map:
+        match_credit_map["direct_proven"] = 1.0
     overlap_discount = float(cfg.get("overlap_discount", 0.5))
     expected_depth_map = cfg.get("expected_depth", {
         "intern": 2.5, "entry": 2.5, "mid": 3.0, "senior": 3.5, "lead": 4.0
@@ -180,11 +201,15 @@ def compute_scores(
         if ev:
             match_level = getattr(ev, "match_level", ev.get("match_level", "not_evidenced") if isinstance(ev, dict) else "not_evidenced")
             depth = float(getattr(ev, "depth", ev.get("depth", 0) if isinstance(ev, dict) else 0))
+            if isinstance(ev, dict) and "classification" in ev and "credit" in ev:
+                credit = float(ev["credit"])
+            else:
+                credit = match_credit_map.get(match_level, 0.0)
         else:
             match_level = "not_evidenced"
             depth = 0.0
+            credit = 0.0
 
-        credit = match_credit_map.get(match_level, 0.0)
         per_comp_credit[comp_name] = credit
 
         weighted_credit_sum += effective_weight * credit
@@ -230,22 +255,36 @@ def compute_scores(
     w_lvl = float(weights_cfg.get("level_fit", 0.15))
     w_leg = float(weights_cfg.get("legacy_signal", 0.10))
 
-    fit_score = 100.0 * (
+    weight_sum = w_cov + w_dep + w_lvl + w_leg
+    if abs(weight_sum - 1.0) > 1e-4:
+        raise ValueError(f"Component weights must sum to 1.0, got {weight_sum:.4f}")
+
+    # Rounding policy:
+    # 1. Components are rounded to 4 decimal places via ROUND_HALF_UP.
+    # 2. Fit Score is computed from those component ratios (55% coverage + 20% depth_quality
+    #    + 15% level_fit + 10% legacy_signal) and rounded HALF_UP to 2 decimal places
+    #    (never truncated).
+    cov_4 = round_half_up(coverage, 4)
+    dep_4 = round_half_up(depth_quality, 4)
+    lvl_4 = round_half_up(level_fit, 4)
+    leg_4 = round_half_up(legacy_signal, 4)
+
+    raw_fit = 100.0 * (
         (w_cov * coverage) +
         (w_dep * depth_quality) +
         (w_lvl * level_fit) +
         (w_leg * legacy_signal)
     )
-    fit_score = round(max(0.0, min(100.0, fit_score)), 2)
+    fit_score = round_half_up(max(0.0, min(100.0, raw_fit)), 2)
 
     return ScoreBreakdown(
-        coverage=round(coverage, 4),
+        coverage=cov_4,
         coverage_weight=w_cov,
-        depth_quality=round(depth_quality, 4),
+        depth_quality=dep_4,
         depth_quality_weight=w_dep,
-        level_fit=round(level_fit, 4),
+        level_fit=lvl_4,
         level_fit_weight=w_lvl,
-        legacy_signal=round(legacy_signal, 4),
+        legacy_signal=leg_4,
         legacy_signal_weight=w_leg,
         fit_score=fit_score,
         tenure_midpoint=round(tenure_midpoint, 2),

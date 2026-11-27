@@ -189,6 +189,20 @@
 
     /* CAMERA */
     .question-card { background: linear-gradient(135deg, rgba(200,255,87,0.06), rgba(87,200,255,0.04)); border: 1px solid rgba(200,255,87,0.15); border-radius: 14px; padding: 24px; margin-bottom: 24px; }
+    .chakra-studio { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 900px) { .chakra-studio { grid-template-columns: 1fr; } }
+    .ai-interviewer-card { background: linear-gradient(145deg, rgba(17,24,39,0.95), rgba(15,23,42,0.92)); border: 1px solid rgba(182,255,59,0.28); border-radius: 14px; padding: 20px; position: relative; overflow: hidden; }
+    .ai-wave-bars { display: flex; align-items: center; gap: 3px; height: 22px; }
+    .ai-wave-bars span { width: 3px; height: 6px; border-radius: 2px; background: var(--accent); opacity: 0.45; transition: height 0.15s ease; }
+    .ai-wave-bars.speaking span { opacity: 1; animation: aiWavePulse 0.75s ease-in-out infinite; }
+    .ai-wave-bars.speaking span:nth-child(2) { animation-delay: 0.12s; }
+    .ai-wave-bars.speaking span:nth-child(3) { animation-delay: 0.24s; }
+    .ai-wave-bars.speaking span:nth-child(4) { animation-delay: 0.36s; }
+    .ai-wave-bars.speaking span:nth-child(5) { animation-delay: 0.48s; }
+    @keyframes aiWavePulse { 0%, 100% { height: 6px; } 50% { height: 20px; } }
+    .comp-row-clickable { cursor: pointer; transition: background 0.15s ease; }
+    .comp-row-clickable:hover { background: rgba(182,255,59,0.06); }
+    .comp-evidence-drawer td { background: rgba(15,23,42,0.72); padding: 12px 16px; border-bottom: 1px solid var(--border); }
     .q-label { font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.12em; color: var(--accent); text-transform: uppercase; margin-bottom: 10px; }
     .q-text { font-family: var(--font-body); font-size: 1.2rem; font-style: italic; font-weight: 300; line-height: 1.5; }
     .camera-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; margin-bottom: 20px; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; position: relative; }
@@ -487,9 +501,9 @@
 
     <!-- STEP 2: NLP Results -->
     <div class="panel" id="panel-nlp">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+        <button type="button" class="btn btn-secondary" onclick="goToStep(1)" title="Back to Upload" aria-label="Back to Upload" style="padding:4px 10px;font-size:0.88rem;line-height:1;">←</button>
         <div class="panel-tag" style="margin-bottom:0;">Step 02 / NLP Results</div>
-        <button type="button" class="btn btn-secondary" onclick="goToStep(1)" style="padding:6px 12px;font-size:0.72rem;">← Back to Upload</button>
       </div>
       <h2>Deep Candidate Ranking &amp; Analysis</h2>
       <p class="panel-desc">Fair objective multi-criteria candidate evaluation across all uploaded profiles.</p>
@@ -579,8 +593,10 @@
         <!-- Candidate Switcher Tab Bar -->
         <div class="cand-tabs-bar" id="candTabsBar"></div>
 
+        <!-- 1. Candidate Overview -->
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
           <div>
+            <div style="font-family:var(--font-mono);font-size:0.65rem;letter-spacing:0.1em;color:var(--accent);text-transform:uppercase;margin-bottom:4px;">1. Candidate Overview</div>
             <h3 id="drawerCandidateName" style="font-family:var(--font-display);font-size:1.3rem;font-weight:700;">Candidate Breakdown</h3>
             <span id="currentCandidateTitle" style="display:none;"></span>
             <div id="drawerCandidateSub" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);margin-top:2px;"></div>
@@ -597,7 +613,7 @@
           <strong>Legacy Mode:</strong> AI deep evaluation unavailable for this candidate. Scores are based on keyword and semantic matching only.
         </div>
 
-        <!-- 4-Component Score breakdown grid -->
+        <!-- Overall Candidate Score & Component Breakdown (Top Summary) -->
         <div class="nlp-scores-grid" id="drawerComponentScores">
           <div class="nlp-score-card">
             <div class="sc-label" id="lblCardFit">Fit Score</div>
@@ -620,99 +636,72 @@
             <div class="sc-sub" id="subCardLevel"><span id="nlpRuleScore">Expected vs observed</span></div>
           </div>
           <div class="nlp-score-card">
-            <div class="sc-label" id="lblCardExp">Experience &amp; Legacy</div>
+            <div class="sc-label" id="lblCardExp">Experience &amp; Legacy (10%)</div>
             <div class="sc-val" id="nlpExperience">—</div>
             <div class="sc-sub" id="nlpFinalScore">years / legacy signal</div>
           </div>
         </div>
-
-        <!-- Audit & Review Flags -->
-        <div class="skills-section" id="drawerFlagsSection" style="margin-bottom:20px;">
-          <h4 style="font-family:var(--font-mono);font-size:0.68rem;letter-spacing:0.1em;color:var(--muted);text-transform:uppercase;margin-bottom:8px;">Audit &amp; Review Flags</h4>
-          <div id="drawerFlags" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+        <div id="drawerFitFormula" style="font-family:var(--font-mono);font-size:0.68rem;color:var(--muted);margin:-8px 0 18px 0;padding:8px 12px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:8px;">
+          Fit Score Formula: 55% Coverage + 20% Depth &amp; Quality + 15% Level Fit + 10% Legacy/Experience Signal = 100%
         </div>
 
         <!-- Recruiter Action Card -->
-        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:24px;">
-          <h4 style="font-family:var(--font-display);font-size:0.9rem;font-weight:700;margin-bottom:12px;color:var(--accent);">Recruiter Decision</h4>
+        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <h4 style="font-family:var(--font-display);font-size:0.9rem;font-weight:700;margin:0;color:var(--accent);">Recruiter Decision</h4>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span id="aiRecommendationLabel" style="font-family:var(--font-mono);font-size:0.68rem;padding:3px 8px;border-radius:6px;border:1px solid var(--border);color:var(--muted);">AI Recommendation: —</span>
+              <span id="recruiterInviteStatus" style="font-family:var(--font-mono);font-size:0.68rem;padding:3px 8px;border-radius:6px;border:1px solid var(--border);color:var(--muted);">Invite Status: Not Invited</span>
+            </div>
+          </div>
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-            <select id="candidateActionSelect" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;">
+            <select id="candidateActionSelect" onchange="updateInviteButtonState()" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;">
+              <option value="pending">Pending Review</option>
               <option value="shortlist">Shortlist for Interview</option>
               <option value="hold">Hold for Later Review</option>
               <option value="reject">Reject</option>
             </select>
             <input type="text" id="candidateReasonTag" placeholder="Reason Tag (e.g. strong_evidence)" style="background:var(--surface);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:8px 12px;font-family:var(--font-mono);font-size:0.75rem;flex:1;min-width:180px;">
             <button type="button" class="btn btn-primary" onclick="saveRecruiterAction()" style="padding:8px 16px;font-size:0.75rem;">Save Decision</button>
-            <button type="button" class="btn btn-secondary" id="openInviteBtn" onclick="openInviteModal()" style="padding:8px 16px;font-size:0.75rem;border-color:var(--accent);color:var(--accent);">Invite to AI Interview</button>
+            <button type="button" class="btn btn-secondary" id="openInviteBtn" onclick="openInviteModal()" disabled title="Shortlist candidate before inviting to AI Interview" style="padding:8px 16px;font-size:0.75rem;border-color:var(--accent);color:var(--accent);opacity:0.45;cursor:not-allowed;">Invite to AI Interview</button>
           </div>
           <textarea id="candidateNotesInput" placeholder="Recruiter notes..." style="min-height:50px;font-size:0.75rem;margin-bottom:6px;"></textarea>
           <div id="actionStatusMsg" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);display:none;">Decision recorded successfully.</div>
         </div>
 
-        <!-- Score bars -->
+        <!-- 2. Resume Analysis -->
+        <div class="skills-section" id="drawerFlagsSection" style="margin-bottom:16px;">
+          <h3>2. Resume Analysis &amp; Audit Flags</h3>
+          <div id="drawerFlags" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;"></div>
+        </div>
         <div class="score-bars-section">
-          <h3>Score Breakdown</h3>
-          <div class="score-bar-wrap">
-            <div class="score-bar-label"><span>Semantic Match</span><span id="barSemantic">0%</span></div>
+          <div class="score-bar-wrap" title="Measures semantic similarity between resume content and JD competency expectations.">
+            <div class="score-bar-label"><span>Semantic Match / Evidence Depth ⓘ</span><span id="barSemantic">0%</span></div>
             <div class="score-bar"><div class="score-bar-fill" id="fillSemantic"></div></div>
           </div>
-          <div class="score-bar-wrap">
-            <div class="score-bar-label"><span>Rule Match</span><span id="barRule">0%</span></div>
+          <div class="score-bar-wrap" title="Measures alignment between expected role seniority/rules and observed resume evidence.">
+            <div class="score-bar-label"><span>Rule Match / Level Alignment ⓘ</span><span id="barRule">0%</span></div>
             <div class="score-bar"><div class="score-bar-fill" id="fillRule"></div></div>
           </div>
-          <div class="score-bar-wrap">
-            <div class="score-bar-label"><span>Skill Coverage</span><span id="barCoverage">0%</span></div>
+          <div class="score-bar-wrap" title="Measures percentage of required JD competencies covered by resume evidence.">
+            <div class="score-bar-label"><span>Skill Coverage ⓘ</span><span id="barCoverage">0%</span></div>
             <div class="score-bar"><div class="score-bar-fill" id="fillCoverage"></div></div>
           </div>
         </div>
 
-        <!-- Evidence Quotes with Highlighted Spans -->
-        <div class="skills-section" id="drawerEvidenceSection">
-          <h3>Evidence Quotes with Highlighted Verification Spans</h3>
-          <div id="drawerEvidenceSpans" class="evidence-cards-list"></div>
-          <div id="semanticEvidenceSection" style="display:none"><div class="evidence-cards-list" id="evidenceCardsList"></div></div>
-        </div>
-
-        <!-- Competency Evaluation & Quote Verification Table -->
-        <div class="skills-section" id="drawerCompetencySection">
-          <h3>Competency Evaluation &amp; Quote Verification</h3>
-          <div style="overflow-x:auto">
-            <table class="leaderboard-table" style="font-size:0.75rem;">
-              <thead>
-                <tr>
-                  <th>Competency</th>
-                  <th>Claimed Level</th>
-                  <th>Scored Level</th>
-                  <th>Verification</th>
-                  <th>Depth</th>
-                  <th>Credit</th>
-                </tr>
-              </thead>
-              <tbody id="drawerCompetencyTable"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Proven / Demonstrated Skills -->
+        <!-- 3. Skills & Competency Assessment -->
         <div class="skills-section">
-          <h3>Proven &amp; Demonstrated Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Backed by Project / Work Experience Proof)</span></h3>
-          <div class="skill-tags" id="provenSkills"></div>
-        </div>
-
-        <!-- Mentioned Only Skills -->
-        <div class="skills-section">
-          <h3>Mentioned-Only Skills <span style="font-weight:300;font-size:0.75rem;color:var(--muted)">(Listed in Skills section without Project Proof)</span></h3>
-          <div class="skill-tags" id="mentionedSkills"></div>
-        </div>
-
-        <!-- Missing Required Skills -->
-        <div class="skills-section">
-          <h3>Missing Required Skills</h3>
+          <h3>3. Skills &amp; Competency Assessment</h3>
+          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:8px;">Proven &amp; Demonstrated Skills (Backed by Project / Work Experience Proof)</div>
+          <div class="skill-tags" id="provenSkills" style="margin-bottom:14px;"></div>
+          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:8px;">Mentioned-Only Skills (Listed without Project Proof)</div>
+          <div class="skill-tags" id="mentionedSkills" style="margin-bottom:14px;"></div>
+          <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:8px;">Missing Required Skills</div>
           <div class="skill-tags" id="missingSkills"></div>
         </div>
 
-        <!-- Insights -->
-        <div class="insights-grid">
+        <!-- Insights (hidden unless populated) -->
+        <div class="insights-grid" id="insightsGridContainer" style="display:none;margin-bottom:20px;">
           <div class="insight-card">
             <h4 class="strength">Strengths</h4>
             <ul class="insight-list" id="strengthsList"></ul>
@@ -727,6 +716,39 @@
           </div>
         </div>
 
+        <!-- 4. Competency Evidence & Verification (Unified Inspectable Table + Evidence) -->
+        <div class="skills-section" id="drawerCompetencySection">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:6px;">
+            <h3 style="margin-bottom:0;">4. Competency Evidence &amp; Verification</h3>
+            <button type="button" id="toggleNotEvidencedBtn" class="btn btn-secondary" onclick="toggleNotEvidencedRows()" style="display:none;padding:5px 10px;font-size:0.7rem;">Show Not Evidenced (0)</button>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:0.69rem;color:var(--muted);margin-bottom:10px;line-height:1.45;">
+            Click any competency row to inspect the extracted resume snippet, source section, Proven vs. Mentioned-Only classification, and proficiency rationale. <strong style="color:var(--text);">Credit (0.00–1.00)</strong> measures requirement credit: Direct Proven = 1.00, Partial = 0.60, Mentioned-Only = 0.40, Not Evidenced = 0.00.
+          </div>
+          <div style="overflow-x:auto">
+            <table class="leaderboard-table" style="font-size:0.75rem;">
+              <thead>
+                <tr>
+                  <th>Competency</th>
+                  <th>Claimed Level</th>
+                  <th>Scored Level</th>
+                  <th>Verification</th>
+                  <th title="Depth (0-4): 0=None, 1=Familiarity, 2=Applied implementation, 3=Solid real-world ownership, 4=Production mastery">Depth ⓘ</th>
+                  <th title="Credit (0.00-1.00): Backend weighted credit by evidence tier — Strong=1.00, Partial=0.60, Mentioned-Only=0.40, Not Evidenced=0.00">Credit ⓘ</th>
+                </tr>
+              </thead>
+              <tbody id="drawerCompetencyTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Supporting Resume Quote Snippets (additional quotes) -->
+        <div class="skills-section" id="drawerEvidenceSection">
+          <h3>Supporting Resume Evidence Snippets</h3>
+          <div id="drawerEvidenceSpans" class="evidence-cards-list"></div>
+          <div id="semanticEvidenceSection" style="display:none"><div class="evidence-cards-list" id="evidenceCardsList"></div></div>
+        </div>
+
         <div class="divider"></div>
         <div class="btn-row">
           <button type="button" class="btn btn-primary" onclick="openStep3InterviewHub()">AI Interview Invitations →</button>
@@ -738,12 +760,9 @@
     <!-- STEP 3: Recruiter Interview Hub & Candidate Portal -->
     <div class="panel" id="panel-3">
       <div id="recruiterInterviewHub" style="margin-bottom:20px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:4px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+          <button type="button" class="btn btn-secondary" onclick="goToStep((typeof allCandidateResults !== 'undefined' && allCandidateResults && allCandidateResults.length) ? 2 : 1)" title="Back" aria-label="Back" style="padding:4px 10px;font-size:0.88rem;line-height:1;">←</button>
           <div class="panel-tag" style="margin-bottom:0;">Step 03 / AI Interview Invitations</div>
-          <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-secondary" onclick="goToStep(1)" style="padding:6px 12px;font-size:0.72rem;">← Back to Upload</button>
-            <button type="button" class="btn btn-secondary" onclick="goToStep(2)" style="padding:6px 12px;font-size:0.72rem;">← Back to Leaderboard</button>
-          </div>
         </div>
         <h2>Async AI Interview Stage</h2>
         <p class="panel-desc">Invite shortlisted candidates to complete a tailored 3-5 question video interview, track submissions, and review AI + CV evaluations.</p>
@@ -754,7 +773,6 @@
         </div>
         <div class="btn-row">
           <button type="button" class="btn btn-secondary" id="refreshHubBtn" onclick="refreshInterviewHub(true, this)">Refresh Submissions</button>
-          <button type="button" class="btn btn-secondary" onclick="goToStep(2)">← Back to Leaderboard</button>
           <span id="hubRefreshStatus" style="font-family:var(--font-mono);font-size:0.72rem;color:var(--accent);display:none;"></span>
         </div>
       </div>
@@ -784,71 +802,92 @@
       </div>
 
       <div id="portalQuestionArea" style="display:none;">
-      <div id="portalProctoringBar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 14px;margin-bottom:12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);font-family:var(--font-mono);font-size:0.72rem;color:#10b981;">
-        <span>PROCTORING ACTIVE • CAMERA ALWAYS ON</span>
+      <div id="portalProctoringBar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 14px;margin-bottom:14px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);font-family:var(--font-mono);font-size:0.72rem;color:#10b981;">
+        <span>PROCTORING ACTIVE • CAMERA &amp; AI VOICE STUDIO</span>
         <span id="portalProctorStats">Tab Switches: 0 • Camera Drops: 0</span>
       </div>
       <div id="portalProgressBar" style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent);margin-bottom:10px;">Question 1 of 1</div>
       <div id="portalTransitionBanner" style="display:none;padding:8px 14px;margin-bottom:10px;border-radius:8px;background:rgba(182,255,59,0.12);border:1px solid rgba(182,255,59,0.45);color:var(--accent);font-family:var(--font-mono);font-size:0.75rem;"></div>
 
-      <div class="question-card" id="portalQuestionCard">
-        <div class="q-label">Your Target Technical Question</div>
-        <div class="q-text" id="questionText">Loading…</div>
-        <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--accent2);margin-top:8px">🎯 Tailored technical question generated based on Candidate Job Role &amp; Resume Skills</div>
-      </div>
-
       <!-- Mode Switcher Tabs -->
       <div style="display:flex;gap:10px;margin-bottom:16px;">
-        <button type="button" class="cand-tab-btn active" id="modeBtnCamera" onclick="switchInterviewMode('camera')">🎙️ Speak on Camera (Voice &amp; Video)</button>
+        <button type="button" class="cand-tab-btn active" id="modeBtnCamera" onclick="switchInterviewMode('camera')">🎙️ Speak on Camera (AI Voice Studio)</button>
         <button type="button" class="cand-tab-btn" id="modeBtnWritten" onclick="switchInterviewMode('written')">✍️ Type Written Response</button>
       </div>
 
-      <!-- Camera Mode Box -->
-      <div id="cameraModeBox">
-        <div class="camera-box">
-          <video id="videoFeed" autoplay muted playsinline></video>
-          <div class="camera-placeholder" id="camPlaceholder">
-            <span class="cam-icon">📷</span>
-            <p>Camera preview will appear here</p>
+      <div class="chakra-studio">
+        <!-- Left Column: HackerRank Chakra-inspired AI Voice Interviewer + Transcript -->
+        <div>
+          <div class="ai-interviewer-card" id="portalQuestionCard" style="margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div style="width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#b6ff3b,#38bdf8);color:#090d16;font-weight:800;font-family:var(--font-mono);display:flex;align-items:center;justify-content:center;font-size:0.85rem;">HV</div>
+                <div>
+                  <div style="font-weight:700;font-size:0.9rem;color:var(--text);">HireVision AI Interviewer</div>
+                  <div id="aiInterviewerStatus" style="font-family:var(--font-mono);font-size:0.68rem;color:var(--accent);">🔊 Ready to ask question...</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div class="ai-wave-bars" id="aiWaveBars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+                <button type="button" class="btn btn-secondary" onclick="speakInterviewQuestion(document.getElementById('questionText').textContent)" style="padding:5px 10px;font-size:0.7rem;">🔊 Replay Question</button>
+              </div>
+            </div>
+
+            <div style="border-top:1px solid rgba(148,163,184,0.18);padding-top:14px;">
+              <div class="q-label" style="margin-bottom:6px;">Written Question Prompt</div>
+              <div class="q-text" id="questionText" style="font-size:1.02rem;line-height:1.55;">Loading…</div>
+              <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--accent2);margin-top:10px;">🎯 AI speaks each question aloud • Written prompt shown above for clarity</div>
+            </div>
           </div>
-          <div class="camera-status" id="camStatus">
-            <div class="rec-dot"></div> RECORDING
+
+          <div id="liveSpeechContainer" style="display:none;margin-bottom:14px;background:rgba(16, 185, 129, 0.08);border:1px solid rgba(16, 185, 129, 0.3);border-radius:10px;padding:12px;">
+            <div style="font-family:var(--font-mono);font-size:0.75rem;color:#10b981;font-weight:bold;margin-bottom:6px;display:flex;align-items:center;gap:6px;"><span>🎙️ LIVE SPEECH TRANSCRIPT</span><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;"></span></div>
+            <div id="liveSpeechText" style="font-size:0.88rem;color:var(--text);font-style:italic;max-height:110px;overflow-y:auto;">Listening for candidate voice...</div>
+          </div>
+
+          <!-- Written Response Box -->
+          <div id="writtenModeBox" style="display:none">
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <label style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent2);margin:0;">YOUR WRITTEN RESPONSE (2-MIN TIMER)</label>
+                <div id="writtenTimerDisplay" style="font-family:var(--font-mono);font-size:0.85rem;font-weight:bold;color:var(--accent);">02:00</div>
+              </div>
+              <textarea id="writtenAnswerInput" style="width:100%;height:140px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:var(--font-body);font-size:0.88rem;resize:vertical;" placeholder="Type your technical answer here in detail..."></textarea>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" onclick="submitWrittenAnswer()">Submit Written Answer (Or Submit Early) →</button>
+            </div>
           </div>
         </div>
 
-        <div id="micStatusBadge" class="mic-status-badge" style="display:none;margin-top:10px;padding:8px 14px;border-radius:8px;font-family:var(--font-mono);font-size:0.8rem;align-items:center;gap:8px;"></div>
-
-        <div id="audioMeterContainer" style="display:none;margin-top:10px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);"><span>🎤 MIC INPUT VOLUME</span><span id="micMeterLevelText">0%</span></div>
-          <div style="width:100%;height:8px;background:var(--surface);border-radius:4px;overflow:hidden;"><div id="micMeterBar" style="width:0%;height:100%;background:linear-gradient(90deg, #10b981, #f59e0b, #ef4444);transition:width 0.1s ease;"></div></div>
-        </div>
-
-        <div id="liveSpeechContainer" style="display:none;margin-top:12px;background:rgba(16, 185, 129, 0.08);border:1px solid rgba(16, 185, 129, 0.3);border-radius:8px;padding:12px;">
-          <div style="font-family:var(--font-mono);font-size:0.75rem;color:#10b981;font-weight:bold;margin-bottom:6px;display:flex;align-items:center;gap:6px;"><span>🎙️ REAL-TIME SPEECH RECOGNITION</span><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;"></span></div>
-          <div id="liveSpeechText" style="font-size:0.88rem;color:var(--text);font-style:italic;max-height:80px;overflow-y:auto;">Listening for candidate voice...</div>
-        </div>
-
-        <div class="timer-display" id="timerDisplay">02:00</div>
-        <div class="error-notice" id="step2Error"></div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-primary" id="startCamBtn" onclick="startCamera()">Start Camera</button>
-          <button type="button" class="btn btn-danger" id="recordBtn" onclick="startRecording()">⏺ Begin Answer (2 Min Max)</button>
-          <button type="button" class="btn btn-danger" id="finishEarlyBtn" onclick="finishRecordingEarly()" style="display:none">⏹ Submit Camera Answer Early</button>
-          <div class="loading" id="step2Loading"><div class="spinner"></div> Analyzing via CV engine…</div>
-        </div>
-      </div>
-
-      <!-- Written Response Box -->
-      <div id="writtenModeBox" style="display:none">
-        <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:16px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <label style="font-family:var(--font-mono);font-size:0.75rem;color:var(--accent2);margin:0;">YOUR WRITTEN RESPONSE (2-MIN TIMER)</label>
-            <div id="writtenTimerDisplay" style="font-family:var(--font-mono);font-size:0.85rem;font-weight:bold;color:var(--accent);">02:00</div>
+        <!-- Right Column: Camera Proctoring & Recording Controls -->
+        <div id="cameraModeBox">
+          <div class="camera-box" style="margin-bottom:12px;">
+            <video id="videoFeed" autoplay muted playsinline></video>
+            <div class="camera-placeholder" id="camPlaceholder">
+              <span class="cam-icon">📷</span>
+              <p>Camera preview will appear here</p>
+            </div>
+            <div class="camera-status" id="camStatus">
+              <div class="rec-dot"></div> RECORDING
+            </div>
           </div>
-          <textarea id="writtenAnswerInput" style="width:100%;height:140px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:var(--font-body);font-size:0.88rem;resize:vertical;" placeholder="Type your technical answer here in detail..."></textarea>
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-primary" onclick="submitWrittenAnswer()">Submit Written Answer (Or Submit Early) →</button>
+
+          <div id="micStatusBadge" class="mic-status-badge" style="display:none;margin-bottom:10px;padding:8px 14px;border-radius:8px;font-family:var(--font-mono);font-size:0.78rem;align-items:center;gap:8px;"></div>
+
+          <div id="audioMeterContainer" style="display:none;margin-bottom:10px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);"><span>🎤 MIC INPUT VOLUME</span><span id="micMeterLevelText">0%</span></div>
+            <div style="width:100%;height:8px;background:var(--surface);border-radius:4px;overflow:hidden;"><div id="micMeterBar" style="width:0%;height:100%;background:linear-gradient(90deg, #10b981, #f59e0b, #ef4444);transition:width 0.1s ease;"></div></div>
+          </div>
+
+          <div class="timer-display" id="timerDisplay">02:00</div>
+          <div class="error-notice" id="step2Error"></div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button type="button" class="btn btn-primary" id="startCamBtn" onclick="startCamera()">Start Camera</button>
+            <button type="button" class="btn btn-danger" id="recordBtn" onclick="startRecording()">⏺ Begin Answer (2 Min Max)</button>
+            <button type="button" class="btn btn-danger" id="finishEarlyBtn" onclick="finishRecordingEarly()" style="display:none">⏹ Submit Camera Answer Early</button>
+            <div class="loading" id="step2Loading"><div class="spinner"></div> Analyzing via CV engine…</div>
+          </div>
         </div>
       </div>
       </div> <!-- /#portalQuestionArea -->
@@ -861,7 +900,10 @@
 
     <!-- STEP 4: Final Results -->
     <div class="panel" id="panel-4">
-      <div class="panel-tag">Step 04 / Final Results</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+        <button type="button" class="btn btn-secondary" onclick="openStep3InterviewHub(true)" title="Back to Interview Hub" aria-label="Back to Interview Hub" style="padding:4px 10px;font-size:0.88rem;line-height:1;">←</button>
+        <div class="panel-tag" style="margin-bottom:0;">Step 04 / Final Results</div>
+      </div>
       <h2>Multi-Factor AI Assessment Complete</h2>
       <p class="panel-desc">Comprehensive candidate evaluation combining NLP Resume Analysis, Spoken Answer Transcription, and CV Computer Vision.</p>
 
@@ -872,6 +914,8 @@
         <div class="verdict-sub">/ 100 Multi-Factor HireVision Score</div>
         <div id="verdictRecommendation" style="font-family:var(--font-mono);font-size:0.75rem;margin-top:8px;color:var(--accent)"></div>
       </div>
+
+      <div id="integrityAlertBanner" style="display:none;margin:14px 0 18px 0;padding:14px 16px;border-radius:10px;font-family:var(--font-mono);font-size:0.78rem;line-height:1.5;"></div>
 
       <div class="breakdown">
         <h3>Multi-Factor Score Signals</h3>
@@ -917,7 +961,6 @@
       </div>
 
       <div class="btn-row">
-        <button type="button" class="btn btn-secondary" onclick="openStep3InterviewHub(true)">← Back to Interview Hub</button>
         <button type="button" class="btn btn-primary" onclick="openExecutiveReportModal()">📄 Download / Print Candidate AI Report</button>
         <button type="button" class="btn btn-secondary" onclick="resetAll()">← Start Over</button>
       </div>
@@ -1035,12 +1078,14 @@
       </div>
 
       <!-- Hiring Verdict Banner -->
-      <div id="rptVerdictBox" style="text-align:center;padding:20px;border-radius:8px;margin-bottom:24px;background:#ecfdf5;border:1px solid #a7f3d0;">
+      <div id="rptVerdictBox" style="text-align:center;padding:20px;border-radius:8px;margin-bottom:16px;background:#ecfdf5;border:1px solid #a7f3d0;">
         <span style="font-size:12px;font-weight:bold;color:#047857;letter-spacing:1px;text-transform:uppercase;">OFFICIAL HIRING RECOMMENDATION</span>
         <div id="rptVerdictTitle" style="font-size:28px;font-weight:800;color:#065f46;margin:6px 0;">STRONG HIRE</div>
         <div style="font-size:36px;font-weight:800;color:#059669;"><span id="rptScore">84</span> <span style="font-size:16px;color:#6b7280;">/ 100 Overall Score</span></div>
         <p id="rptRecommendation" style="font-size:13px;color:#047857;margin:8px 0 0 0;font-weight:600;"></p>
       </div>
+
+      <div id="rptIntegrityBanner" style="display:none;padding:12px 16px;border-radius:8px;margin-bottom:20px;font-size:13px;line-height:1.5;"></div>
 
       <!-- Multi-Factor Signal Matrix Table -->
       <h3 style="font-size:15px;font-weight:bold;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:12px;">Multi-Factor Signal Breakdown</h3>
@@ -1363,7 +1408,19 @@
         setTimeout(function() { msg.style.display = 'none'; }, 3000);
       }
 
+      if (typeof updateInviteButtonState === 'function') updateInviteButtonState();
       renderLeaderboardRows(rankedCandidatesList);
+    }
+
+    function updateInviteButtonState() {
+      var actSel = document.getElementById('candidateActionSelect');
+      var invBtn = document.getElementById('openInviteBtn');
+      if (!actSel || !invBtn) return;
+      var canInvite = (actSel.value === 'shortlist');
+      invBtn.disabled = !canInvite;
+      invBtn.style.opacity = canInvite ? '1' : '0.45';
+      invBtn.style.cursor = canInvite ? 'pointer' : 'not-allowed';
+      invBtn.title = canInvite ? 'Send AI Interview invitation' : 'Shortlist candidate before inviting to AI Interview';
     }
 
     // CSV export
@@ -1833,7 +1890,10 @@
       var titleEl = document.getElementById('drawerCandidateName');
       if (titleEl) titleEl.textContent = dName;
       var subEl = document.getElementById('drawerCandidateSub');
-      if (subEl) subEl.textContent = 'Candidate ID: ' + cid + ' | File: ' + (isBlindMode ? '[MASKED]' : (nlp.filename || 'resume'));
+      if (subEl) {
+        var emailInfo = (!isBlindMode && nlp.candidate_email) ? (' | Email: ' + nlp.candidate_email) : '';
+        subEl.textContent = 'Candidate ID: ' + cid + ' | File: ' + (isBlindMode ? '[MASKED]' : (nlp.filename || 'resume')) + emailInfo;
+      }
 
       // Fit score & source
       var fitVal = nlp.fit_score !== undefined ? nlp.fit_score : Math.round((nlp.final_score || 0) * 100);
@@ -1848,13 +1908,17 @@
       if (tierEl) {
         tierEl.className = 'tier-badge ' + (tier === 'advance' ? 'advance' : tier === 'consider' ? 'consider' : tier === 'not_eligible' ? 'not_eligible' : tier === 'not_a_fit' ? 'not_a_fit' : 'hold');
         tierEl.textContent = tier.replace('_', ' ');
+        tierEl.title = 'AI Recommendation (ADVANCE / CONSIDER / HOLD / NOT ELIGIBLE) — advisory only; human recruiter makes final decision.';
       }
+      var aiRecLbl = document.getElementById('aiRecommendationLabel');
+      if (aiRecLbl) aiRecLbl.textContent = 'AI Recommendation: ' + tier.replace('_', ' ').toUpperCase();
 
       var conf = (nlp.confidence_label || (nlp.decision ? nlp.decision.confidence_label : 'medium')).toLowerCase();
       var confEl = document.getElementById('drawerConfidenceBadge');
       if (confEl) {
         confEl.className = 'confidence-badge ' + (conf === 'high' ? 'high' : conf === 'low' ? 'low' : 'medium');
         confEl.textContent = conf + ' conf';
+        confEl.title = 'Model Confidence: reliability of the AI evaluation based on resume completeness and agreement.';
       }
 
       var cat = (nlp.match_category || '').toLowerCase();
@@ -1863,6 +1927,7 @@
         var badgeClass = cat.indexOf('strong') >= 0 ? 'strong' : cat.indexOf('moderate') >= 0 ? 'moderate' : cat.indexOf('weak') >= 0 ? 'weak' : 'poor';
         badge.className = 'match-badge ' + badgeClass;
         badge.textContent = nlp.match_category || 'Match';
+        badge.title = 'Job-Match Strength: overall alignment tier derived from Fit Score.';
       }
 
       // Component scores
@@ -1894,6 +1959,8 @@
         if (subDepth) subDepth.innerHTML = '<span id="nlpSemanticScore">Embedding cosine similarity</span>';
         if (lblLevel) lblLevel.textContent = 'Rule Match';
         if (subLevel) subLevel.innerHTML = '<span id="nlpRuleScore">Weighted keyword overlap</span>';
+        var formulaEl = document.getElementById('drawerFitFormula');
+        if (formulaEl) formulaEl.textContent = 'Fit Score Formula (Legacy Mode): Weighted combination of Semantic Match, Rule Match, and Skill Coverage.';
 
         var covPct = Math.round((nlp.skill_coverage !== undefined ? nlp.skill_coverage : (cov || 0)) * 100);
         var semPct = Math.round((nlp.semantic_score !== undefined ? nlp.semantic_score : (depth || 0)) * 100);
@@ -1913,6 +1980,8 @@
         if (subDepth) subDepth.innerHTML = '<span id="nlpSemanticScore">Semantic evidence depth</span>';
         if (lblLevel) lblLevel.textContent = 'Level Fit (15%)';
         if (subLevel) subLevel.innerHTML = '<span id="nlpRuleScore">Expected vs observed</span>';
+        var formulaEl2 = document.getElementById('drawerFitFormula');
+        if (formulaEl2) formulaEl2.textContent = 'Fit Score Formula: 55% Coverage + 20% Depth & Quality + 15% Level Fit + 10% Legacy/Experience Signal = 100%';
 
         covValDisplay = Math.round(cov * 100) + '%';
         depthValDisplay = Math.round(depth * 100) + '%';
@@ -1972,18 +2041,39 @@
             flagsContainer.appendChild(chip);
           });
         } else {
-          flagsContainer.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);">Clean audit: Zero flags triggered.</span>';
+          flagsContainer.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--success);">No configured audit rules triggered (automated check only; not independent verification of resume authenticity).</span>';
         }
       }
 
-      // Recruiter action inputs
+      // Recruiter action inputs (separate from AI recommendation; default PENDING)
       var currentAct = candidateActions[cid] || {};
       var actSelect = document.getElementById('candidateActionSelect');
-      if (actSelect) actSelect.value = currentAct.action || 'shortlist';
+      if (actSelect) actSelect.value = currentAct.action || 'pending';
       var reasonInput = document.getElementById('candidateReasonTag');
       if (reasonInput) reasonInput.value = currentAct.reason_tag || '';
       var notesInput = document.getElementById('candidateNotesInput');
       if (notesInput) notesInput.value = currentAct.notes || '';
+      if (typeof updateInviteButtonState === 'function') updateInviteButtonState();
+
+      var invStatEl = document.getElementById('recruiterInviteStatus');
+      if (invStatEl) {
+        var existingInv = (typeof sessionInterviews !== 'undefined' && Array.isArray(sessionInterviews))
+          ? sessionInterviews.find(function(iv) {
+              return (iv.candidate_id && iv.candidate_id === cid) ||
+                (nlp.candidate_email && iv.candidate_email && iv.candidate_email.toLowerCase() === nlp.candidate_email.toLowerCase());
+            })
+          : null;
+        if (existingInv) {
+          var ivSt = String(existingInv.status || 'invited').toUpperCase();
+          invStatEl.textContent = 'Invite Status: ' + ivSt;
+          invStatEl.style.color = ivSt === 'COMPLETED' ? 'var(--success)' : 'var(--accent)';
+          invStatEl.style.borderColor = ivSt === 'COMPLETED' ? 'rgba(16,185,129,0.45)' : 'rgba(182,255,59,0.45)';
+        } else {
+          invStatEl.textContent = 'Invite Status: Not Invited';
+          invStatEl.style.color = 'var(--muted)';
+          invStatEl.style.borderColor = 'var(--border)';
+        }
+      }
 
       // Verbatim Evidence Quotes with Highlighted Spans (deduplicated, filtered, max 3 cards)
       var evidenceContainer = document.getElementById('drawerEvidenceSpans');
@@ -2012,10 +2102,15 @@
             var rawQuote = item.quote || item.resume_evidence || '';
             var maskedQuote = maskPii(rawQuote);
             var verified = item.verified !== undefined ? item.verified : true;
+            var secLabel = item.section || item.source_location || 'Resume Body';
+            var looksLikeList = (rawQuote.split(',').length >= 4 && !/\b(built|designed|implemented|developed|optimized|led|created|deployed|reduced|improved)\b/i.test(rawQuote));
+            var evTypeBadge = looksLikeList
+              ? '<span style="color:#fcd34d;font-size:0.65rem;margin-left:6px;">[SKILL LIST MENTION]</span>'
+              : '<span style="color:#7dd3fc;font-size:0.65rem;margin-left:6px;">[PRACTICAL EXPERIENCE]</span>';
             var vBadge = verified ? '<span style="color:var(--success);font-weight:bold;">[VERIFIED]</span>' : '<span style="color:var(--danger);font-weight:bold;">[UNVERIFIED]</span>';
 
             card.innerHTML = 
-              '<div class="ev-req" style="text-transform:none;letter-spacing:0;">' + req + ' ' + vBadge + '</div>' +
+              '<div class="ev-req" style="text-transform:none;letter-spacing:0;">' + req + ' ' + vBadge + evTypeBadge + '<span style="color:var(--muted);font-size:0.65rem;margin-left:8px;">Source: ' + secLabel + '</span></div>' +
               '<div class="ev-proof" style="color:var(--text);">"' + maskedQuote + '"</div>';
             evidenceContainer.appendChild(card);
           });
@@ -2024,54 +2119,217 @@
         }
       }
 
-      // Competency Evaluation Table (only shown when real AI rubric evaluations exist)
+      // 4. Unified Competency Evidence & Verification Table (clickable rows + hidden Not Evidenced toggle)
       var compSection = document.getElementById('drawerCompetencySection');
       var compTable = document.getElementById('drawerCompetencyTable');
+      var toggleNotEvBtn = document.getElementById('toggleNotEvidencedBtn');
+      window._showNotEvidencedComps = false;
+      window.toggleNotEvidencedRows = function() {
+        window._showNotEvidencedComps = !window._showNotEvidencedComps;
+        var rows = document.querySelectorAll('#drawerCompetencyTable tr.comp-not-evidenced');
+        rows.forEach(function(r) {
+          r.style.display = window._showNotEvidencedComps ? '' : 'none';
+        });
+        if (toggleNotEvBtn) {
+          var cnt = rows.length;
+          toggleNotEvBtn.textContent = window._showNotEvidencedComps ? ('Hide Not Evidenced (' + cnt + ')') : ('Show Not Evidenced (' + cnt + ')');
+        }
+      };
+
+      // Build lookup from nlp.evidence_quotes & demonstrated_skills so every competency has inspectable evidence
+      var quoteLookup = {};
+      (nlp.evidence_quotes || nlp.semantic_evidence || []).forEach(function(q) {
+        var reqK = (q.requirement || q.job_requirement || q.competency || '').toLowerCase();
+        var qt = (q.quote || q.resume_evidence || '').trim();
+        if (reqK && qt) quoteLookup[reqK] = { quote: qt, section: q.section || q.source_location || 'Experience / Projects', verified: q.verified !== false };
+      });
+      var demoSkills = nlp.demonstrated_skills || {};
+
       if (compTable) {
         compTable.innerHTML = '';
         var comps = decision.competency_evaluations || decision.competencies || nlp.competencies || [];
         var perCompCredit = (decision.score_breakdown && decision.score_breakdown.per_competency_credit) || null;
+        if (comps.length === 0 && !isLegacy && perCompCredit && Object.keys(perCompCredit).length > 0) {
+          comps = Object.keys(perCompCredit).map(function(cName) {
+            var cr = Number(perCompCredit[cName]);
+            var lvl = cr >= 0.9 ? 'direct_evidence' : cr >= 0.55 ? 'partial' : cr >= 0.35 ? 'mentioned_only' : 'not_evidenced';
+            return {
+              name: cName,
+              claimed_level: lvl,
+              scored_level: lvl,
+              match_level: lvl,
+              quote_verified: cr >= 0.4,
+              depth: Math.round(cr * 4),
+              credit: cr
+            };
+          });
+        }
+
         if (comps.length > 0) {
           if (compSection) compSection.style.display = 'block';
-          comps.forEach(function(c) {
-            var row = document.createElement('tr');
-            var vStatus = c.quote_verified ? '<span style="color:var(--success);">Verified</span>' : (c.verification_source === 'contradicted' ? '<span style="color:var(--danger);">Contradicted</span>' : '<span style="color:var(--accent3);">Unverified</span>');
-            row.innerHTML = 
-              '<td style="font-weight:600;color:var(--text);">' + (c.name || 'Competency') + '</td>' +
-              '<td>' + (c.claimed_level || c.match_level || 'evidenced') + '</td>' +
-              '<td>' + (c.scored_level || c.match_level || 'evidenced') + '</td>' +
-              '<td>' + vStatus + '</td>' +
-              '<td>' + (c.depth !== undefined ? c.depth : 2) + ' / 4</td>' +
-              '<td>' + ((c.credit !== undefined ? Number(c.credit).toFixed(2) : '1.00')) + '</td>';
-            compTable.appendChild(row);
+          var evSecTop = document.getElementById('drawerEvidenceSection');
+          if (evSecTop) evSecTop.style.display = 'none';
+
+          // Deduplicate synonymous competencies (e.g., "git" and "Version Control (Git)")
+          var normCompKey = function(nameStr) {
+            var k = String(nameStr || '').toLowerCase().replace(/[()\[\]]/g, ' ').replace(/\bversion control\b/g, '').replace(/\s+/g, ' ').trim();
+            return k || String(nameStr || '').toLowerCase().trim();
+          };
+          var dedupMap = {};
+          var dedupComps = [];
+          comps.forEach(function(item) {
+            var k = normCompKey(item.name || 'Competency');
+            if (!dedupMap[k]) {
+              dedupMap[k] = item;
+              dedupComps.push(item);
+            } else {
+              var prev = dedupMap[k];
+              var prevScore = (prev.evidence_quote ? 10 : 0) + Number(prev.credit || 0);
+              var curScore = (item.evidence_quote ? 10 : 0) + Number(item.credit || 0);
+              if (curScore > prevScore) {
+                var idxP = dedupComps.indexOf(prev);
+                if (idxP !== -1) dedupComps[idxP] = item;
+                dedupMap[k] = item;
+              }
+            }
           });
-        } else if (!isLegacy && perCompCredit && Object.keys(perCompCredit).length > 0) {
-          if (compSection) compSection.style.display = 'block';
-          Object.keys(perCompCredit).forEach(function(cName) {
-            var cr = Number(perCompCredit[cName]);
-            var lvl = cr >= 0.9 ? 'strong' : cr >= 0.7 ? 'good' : cr >= 0.35 ? 'partial' : 'not_evidenced';
-            var vBadge = cr >= 0.4 ? '<span style="color:var(--success);">Verified</span>' : '<span style="color:var(--muted);">Not Evidenced</span>';
+          comps = dedupComps;
+
+          var notEvCount = 0;
+          comps.forEach(function(c, idx) {
+            var cName = c.name || 'Competency';
+            var cLower = cName.toLowerCase();
+            var matchLvl = String(c.scored_level || c.match_level || 'evidenced').toLowerCase();
+            var isNotEv = matchLvl === 'not_evidenced' || (Number(c.credit || 0) === 0 && !c.evidence_quote);
+            if (isNotEv) notEvCount += 1;
+
             var row = document.createElement('tr');
+            row.className = 'comp-row-clickable' + (isNotEv ? ' comp-not-evidenced' : '');
+            if (isNotEv) row.style.display = 'none';
+
+            var vStatus = c.quote_verified
+              ? '<span style="color:var(--success);">Verified</span>'
+              : (c.verification_source === 'contradicted'
+                ? '<span style="color:var(--danger);">Contradicted</span>'
+                : (isNotEv ? '<span style="color:var(--muted);">Not Evidenced</span>' : '<span style="color:var(--accent3);">Inferred</span>'));
+
+            var humanLevel = function(lvlRaw) {
+              var s = String(lvlRaw || 'evidenced').toLowerCase();
+              if (s === 'direct_evidence' || s === 'strong') return 'Strong Evidence';
+              if (s === 'partial' || s === 'good') return 'Partial Evidence';
+              if (s === 'mentioned_only') return 'Mentioned-Only';
+              if (s === 'not_evidenced') return 'Not Evidenced';
+              return s.replace(/_/g, ' ').replace(/\b\w/g, function(ch) { return ch.toUpperCase(); });
+            };
+
+            // Find supporting snippet + classification rationale (exact or strong token overlap, only when a real quote exists)
+            var cTokens = cLower.split(/[\s\/,\-_]+/).filter(function(t) { return t.length >= 3; });
+            var matchedDemo = null;
+            Object.keys(demoSkills).forEach(function(dk) {
+              var dl = dk.toLowerCase();
+              if (dl === cLower || cLower.indexOf(dl) !== -1 || dl.indexOf(cLower) !== -1) {
+                matchedDemo = demoSkills[dk];
+              }
+            });
+            var matchedQuote = quoteLookup[cLower] || null;
+            if (!matchedQuote && cTokens.length > 0) {
+              Object.keys(quoteLookup).forEach(function(qk) {
+                if (qk.indexOf(cLower) !== -1 || cLower.indexOf(qk) !== -1 || cTokens.some(function(t) { return qk.indexOf(t) !== -1; })) {
+                  matchedQuote = quoteLookup[qk];
+                }
+              });
+            }
+            var matchedStrength = null;
+            (decision.strengths || []).forEach(function(st) {
+              var sn = (st.competency_name || '').toLowerCase();
+              var se = st.evidence || st.summary || '';
+              if (se && (sn === cLower || sn.indexOf(cLower) !== -1 || cLower.indexOf(sn) !== -1)) {
+                matchedStrength = se;
+              }
+            });
+            var snippet = (c.evidence_quote || (matchedQuote && matchedQuote.quote) || matchedDemo || matchedStrength || '').trim();
+            var hasSnippet = snippet.length > 0;
+            var inspectPill = hasSnippet
+              ? '<span class="comp-inspect-pill" style="display:inline-block;margin-left:8px;padding:2px 7px;border-radius:4px;border:1px solid rgba(182,255,59,0.4);color:var(--accent);font-family:var(--font-mono);font-size:0.64rem;cursor:pointer;">Inspect ▾</span>'
+              : '';
+
+            var crNum = c.credit !== undefined ? Number(c.credit) : 1.0;
+            var depthNum = c.depth !== undefined ? c.depth : 2;
             row.innerHTML =
-              '<td style="font-weight:600;color:var(--text);">' + cName + '</td>' +
-              '<td>' + lvl + '</td>' +
-              '<td>' + lvl + '</td>' +
-              '<td>' + vBadge + '</td>' +
-              '<td>' + Math.round(cr * 4) + ' / 4</td>' +
-              '<td>' + cr.toFixed(2) + '</td>';
+              '<td style="font-weight:600;color:var(--text);">' + (hasSnippet ? '<span class="comp-chev" style="color:var(--accent);margin-right:6px;">▸</span>' : '<span style="color:var(--muted);margin-right:6px;">•</span>') + cName + '</td>' +
+              '<td>' + humanLevel(c.claimed_level || c.match_level) + '</td>' +
+              '<td>' + humanLevel(c.scored_level || c.match_level) + '</td>' +
+              '<td>' + vStatus + inspectPill + '</td>' +
+              '<td>' + depthNum + ' / 4</td>' +
+              '<td>' + crNum.toFixed(2) + '</td>';
+            if (!hasSnippet) row.style.cursor = 'default';
+
+            var srcLoc = c.section || c.source_location || (matchedQuote && matchedQuote.section) || (matchLvl === 'mentioned_only' ? 'Skills List Section' : 'Experience / Projects Section');
+            var verifNote = (hasSnippet && c.quote_verified) ? ' • <span style="color:var(--success);">Verbatim Verified</span>' : '';
+            var classReason = matchLvl === 'direct_evidence' || matchLvl === 'strong'
+              ? 'Classified as Strong Evidence: supported by concrete project/work action and verifiable outcome.'
+              : (matchLvl === 'partial'
+                ? 'Classified as Partial Evidence (0.60 credit): secondary or incomplete project/tool usage without full production depth.'
+                : (matchLvl === 'mentioned_only'
+                  ? 'Classified as Mentioned-Only (0.40 credit): listed in Skills/Keywords without an accompanying project or execution bullet.'
+                  : 'Classified as Not Evidenced (0.00 credit): no supporting bullet or skill mention found in resume.'));
+            var profReason = 'Depth ' + depthNum + '/4 (' + (depthNum >= 3 ? 'production/architectural ownership' : depthNum === 2 ? 'applied implementation' : depthNum === 1 ? 'basic familiarity' : 'no depth shown') + ') × tier weight → Credit ' + crNum.toFixed(2) + '.';
+
             compTable.appendChild(row);
+            if (hasSnippet) {
+              var detailRow = document.createElement('tr');
+              detailRow.className = 'comp-evidence-drawer' + (isNotEv ? ' comp-not-evidenced' : '');
+              detailRow.style.display = 'none';
+              detailRow.innerHTML =
+                '<td colspan="6">' +
+                  '<div style="display:grid;gap:6px;font-family:var(--font-mono);font-size:0.72rem;line-height:1.5;">' +
+                    '<div><strong style="color:var(--accent);">Extracted Resume Snippet:</strong> <span style="color:var(--text);font-style:italic;">"' + maskPii(snippet) + '"</span></div>' +
+                    '<div><strong style="color:#7dd3fc;">Source Location:</strong> ' + srcLoc + verifNote + '</div>' +
+                    '<div><strong style="color:#fcd34d;">Classification Rationale:</strong> ' + classReason + '</div>' +
+                    '<div><strong style="color:var(--muted);">Proficiency &amp; Credit:</strong> ' + profReason + '</div>' +
+                  '</div>' +
+                '</td>';
+
+              row.onclick = function() {
+                var open = detailRow.style.display !== 'none';
+                detailRow.style.display = open ? 'none' : '';
+                var ch = row.querySelector('.comp-chev');
+                if (ch) ch.textContent = open ? '▸' : '▾';
+              };
+              compTable.appendChild(detailRow);
+            }
           });
+
+          if (toggleNotEvBtn) {
+            if (notEvCount > 0) {
+              toggleNotEvBtn.style.display = 'inline-block';
+              toggleNotEvBtn.textContent = 'Show Not Evidenced (' + notEvCount + ')';
+            } else {
+              toggleNotEvBtn.style.display = 'none';
+            }
+          }
         } else {
-          // In legacy mode, hide redundant table (Skill Breakdown chips below already show Proven/Listed/Missing)
           if (compSection) compSection.style.display = 'none';
+          var evSecFallback = document.getElementById('drawerEvidenceSection');
+          if (evSecFallback) evSecFallback.style.display = 'block';
         }
       }
 
-      // 1. Proven / Demonstrated Skills
+      // 3. Skills & Competency Assessment (use demonstrated/mentioned/missing OR derive from competency_evaluations)
+      var evalComps = decision.competency_evaluations || decision.competencies || nlp.competencies || [];
       var provenEl = document.getElementById('provenSkills');
       provenEl.innerHTML = '';
       var demonstrated = nlp.demonstrated_skills || {};
       var provenKeys = Object.keys(demonstrated);
+      if (provenKeys.length === 0 && evalComps.length > 0) {
+        evalComps.forEach(function(ec) {
+          var ml = String(ec.scored_level || ec.match_level || '').toLowerCase();
+          if (ml === 'direct_evidence' || ml === 'strong' || ml === 'partial') {
+            demonstrated[ec.name] = ec.evidence_quote || 'Backed by resume competency evaluation';
+          }
+        });
+        provenKeys = Object.keys(demonstrated);
+      }
       if (provenKeys.length > 0) {
         provenKeys.forEach(function(s) {
           var tag = document.createElement('div');
@@ -2082,7 +2340,6 @@
           provenEl.appendChild(tag);
         });
       } else if (nlp.matched_skills && nlp.matched_skills.length > 0) {
-        // Fallback in legacy mode: populate from matched_skills
         nlp.matched_skills.forEach(function(s) {
           var tag = document.createElement('div');
           tag.className = 'skill-tag proven';
@@ -2090,7 +2347,7 @@
           provenEl.appendChild(tag);
         });
       } else {
-        provenEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No matched skills detected</span>';
+        provenEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No proven skills detected</span>';
       }
 
       // 2. Mentioned Only Skills
@@ -2098,46 +2355,104 @@
       mentionedEl.innerHTML = '';
       var mentionedOnly = nlp.mentioned_only_skills || {};
       var mentionedKeys = Object.keys(mentionedOnly);
+      if (mentionedKeys.length === 0 && evalComps.length > 0) {
+        evalComps.forEach(function(ec) {
+          var ml = String(ec.scored_level || ec.match_level || '').toLowerCase();
+          if (ml === 'mentioned_only') mentionedOnly[ec.name] = 'Listed without practical project proof';
+        });
+        mentionedKeys = Object.keys(mentionedOnly);
+      }
       if (mentionedKeys.length > 0) {
         mentionedKeys.forEach(function(s) {
           var tag = document.createElement('div');
           tag.className = 'skill-tag mentioned-only';
           tag.title = 'Listed in skills section without project context';
-          tag.innerHTML = '<div class="tag-dot"></div>' + s + '<span class="skill-badge-sub">LISTED ONLY</span>';
+          tag.innerHTML = '<div class="tag-dot"></div>' + s + '<span class="skill-badge-sub">MENTIONED-ONLY</span>';
           mentionedEl.appendChild(tag);
         });
       } else if (provenKeys.length > 0) {
-        mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">All matched skills are proven with project evidence!</span>';
+        mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">All matched skills are backed by project/work evidence.</span>';
       } else {
-        mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No additional keyword-only skills recorded</span>';
+        mentionedEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted)">No keyword-only skills recorded</span>';
       }
 
-      // 3. Missing Skills
+      // 3. Missing Skills (exclude any skill already proven or mentioned-only)
       var missingEl = document.getElementById('missingSkills');
       missingEl.innerHTML = '';
       var gap = nlp.skill_gap_analysis || {};
       var missing = nlp.missing_skills || nlp.missing_required || gap.missing_skills || [];
+      if ((!missing || missing.length === 0) && evalComps.length > 0) {
+        missing = evalComps.filter(function(ec) {
+          return String(ec.scored_level || ec.match_level || '').toLowerCase() === 'not_evidenced';
+        }).map(function(ec) { return ec.name; });
+      }
+      var coveredSet = new Set();
+      provenKeys.forEach(function(k) { coveredSet.add(k.toLowerCase().trim()); });
+      mentionedKeys.forEach(function(k) { coveredSet.add(k.toLowerCase().trim()); });
+      evalComps.forEach(function(ec) {
+        var ml = String(ec.scored_level || ec.match_level || '').toLowerCase();
+        if (ml && ml !== 'not_evidenced' && ec.name) {
+          coveredSet.add(String(ec.name).toLowerCase().trim());
+        }
+      });
+      missing = (missing || []).filter(function(ms) {
+        var ml = String(ms || '').toLowerCase().trim();
+        if (!ml || coveredSet.has(ml)) return false;
+        // Also check simple plural/alias overlap (e.g. "rest api" vs "rest apis")
+        var normM = ml.replace(/s$/, '');
+        var isCovered = false;
+        coveredSet.forEach(function(ck) {
+          if (ck.replace(/s$/, '') === normM) isCovered = true;
+        });
+        return !isCovered;
+      });
       if (missing && missing.length > 0) {
         missing.forEach(function(s) { missingEl.appendChild(makeTag(s, 'missing')); });
       } else {
-        missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing skills! Candidate satisfies all required competencies.</span>';
+        missingEl.innerHTML = '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--success)">No missing required skills detected.</span>';
       }
 
       // 4. Keep legacy semanticEvidenceSection hidden so quotes are never duplicated
       var evSection = document.getElementById('semanticEvidenceSection');
       if (evSection) evSection.style.display = 'none';
 
-      // 5. Deep Insights (prefer AI decision strengths/concerns when available, clean formatting)
+      // 5. Deep Insights: Strengths, Weaknesses, and Recommendations (proper full-sentence lines)
       var insights = nlp.candidate_insights || {};
       var aiStrengths = (decision.strengths || []).map(function(s) {
-        return typeof s === 'string' ? s : ((s.competency_name ? (s.competency_name + ': ') : '') + (s.summary || ''));
+        if (typeof s === 'string') return s.trim();
+        var nm = (s.competency_name || '').trim();
+        var sm = (s.summary || '').trim();
+        if (nm && sm) return nm + ': ' + sm;
+        if (nm) return 'Strong demonstrated evidence in ' + nm + '.';
+        return sm;
       }).filter(Boolean);
-      var aiConcerns = (decision.concerns || []).map(function(c) {
-        return typeof c === 'string' ? c : ((c.competency_name ? (c.competency_name + ': ') : '') + (c.summary || ''));
+      if (aiStrengths.length === 0 && provenKeys.length > 0) {
+        aiStrengths = ['Demonstrated practical competencies in ' + provenKeys.slice(0, 5).join(', ') + '.'];
+      }
+      var aiConcerns = (decision.concerns || []).map(function(cn) {
+        if (typeof cn === 'string') return cn.trim();
+        var nm = (cn.competency_name || '').trim();
+        var sm = (cn.summary || '').trim();
+        if (nm && sm) return nm + ': ' + sm;
+        if (nm) return 'Missing or insufficient practical evidence for ' + nm + '.';
+        return sm;
       }).filter(Boolean);
+      if (aiConcerns.length === 0 && missing && missing.length > 0) {
+        aiConcerns = ['Limited or missing resume evidence for: ' + missing.slice(0, 5).join(', ') + '.'];
+      }
+      var aiRecs = (insights.recommendations && insights.recommendations.length > 0)
+        ? insights.recommendations
+        : (decision.verdict ? [decision.verdict] : []);
+      if (aiRecs.length === 0 && missing && missing.length > 0) {
+        aiRecs = ['Probe ' + missing.slice(0, 3).join(', ') + ' during the AI Technical Interview.'];
+      }
+      var insBox = document.getElementById('insightsGridContainer');
+      if (insBox) {
+        insBox.style.display = (aiStrengths.length || aiConcerns.length || aiRecs.length) ? 'grid' : 'none';
+      }
       renderInsightList('strengthsList', aiStrengths.length > 0 ? aiStrengths : (insights.strengths || []));
       renderInsightList('weaknessesList', aiConcerns.length > 0 ? aiConcerns : (insights.weaknesses || []));
-      renderInsightList('recommendationsList', insights.recommendations || []);
+      renderInsightList('recommendationsList', aiRecs);
     }
 
     function makeTag(text, type) {
@@ -2336,6 +2651,14 @@
     }
 
     async function startRecording() {
+      if (window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      var wb = document.getElementById('aiWaveBars');
+      if (wb) wb.classList.remove('speaking');
+      var stEl = document.getElementById('aiInterviewerStatus');
+      if (stEl) stEl.textContent = '🎙️ Listening to your answer...';
+
       var err = document.getElementById('step2Error');
       err.classList.remove('show');
       BASE = getApiBase();
@@ -2532,15 +2855,43 @@
 
       var finalScore = Math.round(mf.final_hiring_score || 78.5);
       var verdictText = mf.verdict || 'STRONG HIRE';
-      var isHired = finalScore >= 60;
+      var integStatus = String((cv.integrity_status || mf.integrity_status || 'VERIFIED')).toUpperCase();
+      var integFlags = (cv.proctoring_flags && cv.proctoring_flags.length) ? cv.proctoring_flags : (mf.proctoring_flags || []);
+      var isFlagged = integStatus === 'FLAGGED' || !!mf.integrity_flagged || !!cv.multi_face_detected || !!cv.phone_detected;
+      var isReviewRec = !isFlagged && (integStatus === 'REVIEW_RECOMMENDED' || (cv.tab_switches || 0) > 0);
+      var isHired = (finalScore >= 60) && !isFlagged;
 
       var vBox = document.getElementById('verdictBox');
       vBox.className = 'verdict-box ' + (isHired ? 'hired' : 'rejected');
 
-      document.getElementById('verdictIcon').textContent = isHired ? '🏆' : '⚠️';
+      document.getElementById('verdictIcon').textContent = isFlagged ? '🚨' : (isHired ? '🏆' : '⚠️');
       document.getElementById('verdictTitle').textContent = verdictText;
       document.getElementById('verdictScore').textContent = finalScore;
       document.getElementById('verdictRecommendation').textContent = '💡 Recommendation: ' + (mf.recommendation || 'Proceed to Screening');
+
+      var alertEl = document.getElementById('integrityAlertBanner');
+      if (alertEl) {
+        var nonClean = integFlags.filter(function(f) { return f && f !== 'Clean session'; });
+        if (isFlagged) {
+          alertEl.style.display = 'block';
+          alertEl.style.background = 'rgba(239,68,68,0.14)';
+          alertEl.style.border = '1px solid rgba(239,68,68,0.55)';
+          alertEl.style.color = '#fca5a5';
+          alertEl.innerHTML = '<strong style="color:#f87171;">🚨 CHEATING / INTEGRITY ALERT — FLAGGED FOR HUMAN REVIEW</strong><br>Detected signals: ' + (nonClean.length ? nonClean.join(' • ') : 'Suspicious proctoring activity');
+        } else if (isReviewRec) {
+          alertEl.style.display = 'block';
+          alertEl.style.background = 'rgba(245,158,11,0.12)';
+          alertEl.style.border = '1px solid rgba(245,158,11,0.45)';
+          alertEl.style.color = '#fcd34d';
+          alertEl.innerHTML = '<strong style="color:#fbbf24;">⚠️ PROCTORING REVIEW RECOMMENDED</strong><br>Signals: ' + (nonClean.length ? nonClean.join(' • ') : 'Minor proctoring anomaly');
+        } else {
+          alertEl.style.display = 'block';
+          alertEl.style.background = 'rgba(16,185,129,0.10)';
+          alertEl.style.border = '1px solid rgba(16,185,129,0.35)';
+          alertEl.style.color = '#6ee7b7';
+          alertEl.innerHTML = '<strong>✅ PROCTORING INTEGRITY VERIFIED</strong> — Clean session (no multi-face, phone, or tab-switch violations).';
+        }
+      }
 
       // Breakdown Signals
       var nlpPct = Math.round((mf.signal_breakdown ? mf.signal_breakdown.resume_nlp_score_pct : nlpScore) || 75);
@@ -2584,24 +2935,29 @@
       var cv = d.cv_analysis || {};
       var isWritten = mf.is_written_mode || (stt.pace_rating === "Written Candidate Response");
 
-      var candName = 'Top Candidate';
-      try {
-        if (typeof currentActiveCandidateName !== 'undefined' && currentActiveCandidateName) {
-          candName = currentActiveCandidateName;
-        } else if (allCandidateResults && allCandidateResults.length > 0) {
-          candName = allCandidateResults[0].candidate_name || 'Top Candidate';
-        }
-      } catch(e) {}
+      var candName = d.candidate_name || 'Top Candidate';
+      if (!d.candidate_name) {
+        try {
+          if (typeof currentActiveCandidateName !== 'undefined' && currentActiveCandidateName) {
+            candName = currentActiveCandidateName;
+          } else if (allCandidateResults && allCandidateResults.length > 0) {
+            candName = allCandidateResults[0].candidate_name || 'Top Candidate';
+          }
+        } catch(e) {}
+      }
 
-      var fileName = 'Candidate_Resume.pdf';
-      try {
-        if (typeof selectedFiles !== 'undefined' && selectedFiles && selectedFiles.length > 0) {
-          fileName = selectedFiles[0].name;
-        }
-      } catch(e) {}
+      var fileName = d.role_title || 'Candidate_Resume.pdf';
+      if (!d.role_title) {
+        try {
+          if (typeof selectedFiles !== 'undefined' && selectedFiles && selectedFiles.length > 0) {
+            fileName = selectedFiles[0].name;
+          }
+        } catch(e) {}
+      }
 
       document.getElementById('reportDate').textContent = 'Date: ' + new Date().toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' });
       document.getElementById('rptCandName').textContent = candName;
+      if (d.role_title) document.getElementById('rptJobDomain').textContent = d.role_title;
       document.getElementById('rptFileName').textContent = fileName;
       document.getElementById('rptMode').textContent = isWritten ? 'Written Text Answer' : 'Camera Voice/Video AI Interview';
 
@@ -2610,6 +2966,31 @@
       document.getElementById('rptVerdictTitle').textContent = verdictText;
       document.getElementById('rptScore').textContent = finalScore;
       document.getElementById('rptRecommendation').textContent = mf.recommendation || 'Proceed to screening';
+
+      var rptInteg = document.getElementById('rptIntegrityBanner');
+      if (rptInteg) {
+        var rIntegStatus = String((cv.integrity_status || mf.integrity_status || 'VERIFIED')).toUpperCase();
+        var rFlags = ((cv.proctoring_flags && cv.proctoring_flags.length) ? cv.proctoring_flags : (mf.proctoring_flags || [])).filter(function(f) { return f && f !== 'Clean session'; });
+        if (rIntegStatus === 'FLAGGED' || mf.integrity_flagged) {
+          rptInteg.style.display = 'block';
+          rptInteg.style.background = '#fef2f2';
+          rptInteg.style.border = '1px solid #fecaca';
+          rptInteg.style.color = '#991b1b';
+          rptInteg.innerHTML = '<strong>🚨 PROCTORING INTEGRITY ALERT (FLAGGED):</strong> ' + (rFlags.length ? rFlags.join(' • ') : 'Suspicious activity detected during interview');
+        } else if (rIntegStatus === 'REVIEW_RECOMMENDED') {
+          rptInteg.style.display = 'block';
+          rptInteg.style.background = '#fffbeb';
+          rptInteg.style.border = '1px solid #fde68a';
+          rptInteg.style.color = '#92400e';
+          rptInteg.innerHTML = '<strong>⚠️ PROCTORING REVIEW RECOMMENDED:</strong> ' + (rFlags.length ? rFlags.join(' • ') : 'Minor proctoring anomaly');
+        } else {
+          rptInteg.style.display = 'block';
+          rptInteg.style.background = '#ecfdf5';
+          rptInteg.style.border = '1px solid #a7f3d0';
+          rptInteg.style.color = '#065f46';
+          rptInteg.innerHTML = '<strong>✅ PROCTORING VERIFIED:</strong> Clean session — no multi-face, phone, or tab-switch violations detected.';
+        }
+      }
 
       document.getElementById('rptNlpScore').textContent = (mf.signal_breakdown ? mf.signal_breakdown.resume_nlp_score_pct : 75) + '%';
       document.getElementById('rptSpokenScore').textContent = (mf.signal_breakdown ? mf.signal_breakdown.spoken_answer_score_pct : 78) + '%';
@@ -2896,13 +3277,19 @@
         var scoreBadge = (iv.status === 'completed' && iv.final_verdict && iv.final_verdict.final_hiring_score !== undefined)
           ? '<span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700;color:var(--accent);margin-left:8px;">Score: ' + Math.round(iv.final_verdict.final_hiring_score) + '/100</span>'
           : '';
+        var integStat = (iv.cv_metrics && iv.cv_metrics.integrity_status) ? String(iv.cv_metrics.integrity_status).toUpperCase() : '';
+        var integBadge = (iv.status === 'completed' && integStat === 'FLAGGED')
+          ? '<span style="font-family:var(--font-mono);font-size:0.65rem;font-weight:700;color:#f87171;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.45);padding:2px 6px;border-radius:4px;margin-left:8px;">🚨 FLAGGED</span>'
+          : (iv.status === 'completed' && integStat === 'REVIEW_RECOMMENDED')
+          ? '<span style="font-family:var(--font-mono);font-size:0.65rem;font-weight:700;color:#fbbf24;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);padding:2px 6px;border-radius:4px;margin-left:8px;">⚠️ REVIEW</span>'
+          : '';
         var reviewBtn = iv.status === 'completed'
           ? '<button type="button" class="btn btn-primary" style="padding:6px 12px;font-size:0.72rem;" onclick="reviewCompletedInterview(\'' + iv.token + '\')">View Score &amp; Analysis →</button>'
           : '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);padding:4px 8px;border:1px solid var(--border);border-radius:6px;">Awaiting Candidate</span>' +
             '<button type="button" class="btn btn-secondary" style="padding:6px 10px;font-size:0.7rem;" onclick="var b=this;navigator.clipboard&&navigator.clipboard.writeText(\'' + url + '\');b.textContent=\'Copied!\';setTimeout(function(){b.textContent=\'Copy Candidate Link\';},1500);">Copy Candidate Link</button>';
         card.innerHTML =
           '<div>' +
-            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span>' + scoreBadge + mailBadge + '</div>' +
+            '<div style="font-weight:700;font-size:0.88rem;color:var(--text);">' + (iv.candidate_name || 'Candidate') + ' <span style="font-family:var(--font-mono);font-size:0.68rem;color:' + statusCol + ';text-transform:uppercase;margin-left:8px;">[' + (iv.status || 'invited') + ']</span>' + scoreBadge + integBadge + mailBadge + '</div>' +
             '<div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);">' + (iv.candidate_email || 'No email') + ' • ' + ((iv.questions || []).length) + ' questions • Due: ' + (iv.deadline_iso || '—') + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:8px;align-items:center;">' + reviewBtn + '</div>';
@@ -2914,14 +3301,17 @@
       var iv = sessionInterviews.find(function(x) { return x.token === token; });
       if (!iv || !iv.final_verdict) return;
       activeReviewInterviewToken = token;
-      renderFinalResults({
+      lastInterviewResults = {
+        candidate_name: iv.candidate_name || 'Candidate',
+        role_title: iv.role_title || 'Target Role',
         cv_analysis: iv.cv_metrics || {},
         speech_transcription: {
           transcript: (iv.responses || []).map(function(r, i) { return 'Q' + (i + 1) + ': ' + (r.transcript || '(No response)'); }).join('\n\n'),
           wpm: (iv.responses && iv.responses[0] && iv.responses[0].wpm) || 135
         },
         multifactor_verdict: iv.final_verdict
-      });
+      };
+      renderFinalResults(lastInterviewResults);
       var dossier = document.getElementById('recruiterInterviewDossier');
       if (dossier) {
         dossier.style.display = 'block';
@@ -3135,12 +3525,50 @@
       renderPortalQuestion();
     }
 
+    function speakInterviewQuestion(text) {
+      var statusEl = document.getElementById('aiInterviewerStatus');
+      var waveEl = document.getElementById('aiWaveBars');
+      if (!text || !window.speechSynthesis) {
+        if (statusEl) statusEl.textContent = '🎙️ Your turn — click Begin Answer when ready';
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        var utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'en-US';
+        utter.rate = 0.98;
+        utter.pitch = 1.0;
+        var voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        var pref = voices.find(function(v) { return /en/i.test(v.lang) && /natural|google|samantha|aria|jenny/i.test(v.name); })
+          || voices.find(function(v) { return /en/i.test(v.lang); });
+        if (pref) utter.voice = pref;
+        utter.onstart = function() {
+          if (waveEl) waveEl.classList.add('speaking');
+          if (statusEl) statusEl.textContent = '🔊 AI Interviewer Speaking...';
+        };
+        utter.onend = function() {
+          if (waveEl) waveEl.classList.remove('speaking');
+          if (statusEl) statusEl.textContent = '🎙️ Your turn — click Begin Answer when ready';
+        };
+        utter.onerror = function() {
+          if (waveEl) waveEl.classList.remove('speaking');
+          if (statusEl) statusEl.textContent = '🎙️ Your turn — click Begin Answer when ready';
+        };
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        if (waveEl) waveEl.classList.remove('speaking');
+        if (statusEl) statusEl.textContent = '🎙️ Your turn — click Begin Answer when ready';
+      }
+    }
+
     function renderPortalQuestion() {
       if (!portalQuestions || portalQuestions.length === 0) return;
       var qObj = portalQuestions[portalCurrentQ];
       document.getElementById('portalProgressBar').textContent =
         'Question ' + (portalCurrentQ + 1) + ' of ' + portalQuestions.length + ' (' + (qObj.target_competency || 'Assessment') + ')';
-      document.getElementById('questionText').textContent = qObj.question || '';
+      var qText = qObj.question || '';
+      document.getElementById('questionText').textContent = qText;
+      speakInterviewQuestion(qText);
       var qCard = document.getElementById('portalQuestionCard');
       if (qCard) {
         qCard.style.transition = 'box-shadow 0.35s ease, border-color 0.35s ease';

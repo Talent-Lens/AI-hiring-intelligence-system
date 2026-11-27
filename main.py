@@ -16,6 +16,7 @@ from NLP_Engine.experience_extractor import calculate_total_experience
 from NLP_Engine.jd.jd_profile import build_deterministic_profile
 from NLP_Engine.jd.rubric_builder import RubricBuilder
 from NLP_Engine.decision.decision_builder import build_decision
+from NLP_Engine.decision.competency_classifier import derive_skill_buckets, derive_insights_from_canonical
 from NLP_Engine.decision.pool import summarize_pool, calculate_percentile
 from NLP_Engine.decision.schemas import ResumeFacts
 from NLP_Engine.decision.scorer import load_scoring_config
@@ -160,6 +161,7 @@ def process_resumes(
                 "skill_gap": skill_gap,
                 "insights": insights,
                 "resume_facts": resume_facts,
+                "tenure_facts": tenure_facts,
             })
 
         except UnsupportedFileType as uft:
@@ -265,6 +267,47 @@ def process_resumes(
             cand_res["fit_score"] = fit_score
             cand_res["nlp_tier"] = decision.recommendation.value
             cand_res["nlp_confidence_label"] = getattr(decision, "confidence_label", "medium")
+
+            # Single Source of Truth: derive skill buckets, gaps, and insights from canonical competencies
+            if decision.competency_evaluations:
+                buckets = derive_skill_buckets(decision.competency_evaluations)
+                cand_res["demonstrated_skills"] = buckets["demonstrated_skills"]
+                cand_res["partial_skills"] = buckets["partial_skills"]
+                cand_res["mentioned_only_skills"] = buckets["mentioned_only_skills"]
+                cand_res["missing_required"] = buckets["missing_required"]
+                cand_res["missing_skills"] = buckets["missing_required"]
+                cand_res["matched_required"] = (
+                    list(buckets["demonstrated_skills"].keys())
+                    + list(buckets["partial_skills"].keys())
+                    + list(buckets["mentioned_only_skills"].keys())
+                )
+                cand_res["skill_gap_analysis"] = {
+                    "matched_skills": cand_res["matched_required"],
+                    "missing_skills": buckets["missing_required"],
+                    "critical_skill_gaps": [
+                        c["name"] for c in decision.competency_evaluations
+                        if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "must"
+                    ],
+                    "moderate_skill_gaps": [
+                        c["name"] for c in decision.competency_evaluations
+                        if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "standard"
+                    ],
+                    "minor_skill_gaps": [
+                        c["name"] for c in decision.competency_evaluations
+                        if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "nice"
+                    ],
+                }
+                cand_res["candidate_insights"] = derive_insights_from_canonical(
+                    decision.competency_evaluations,
+                    role_title=jd_profile.title,
+                    seniority=jd_profile.seniority,
+                    merged_competencies=merged_competencies,
+                    experience_info={
+                        "total_experience": resume_facts.total_experience,
+                        "source": resume_facts.tenure_source,
+                        "is_internship_only": bool(it.get("tenure_facts", {}).get("is_internship_only", False)) if isinstance(it.get("tenure_facts"), dict) else False,
+                    },
+                )
 
             eval_mode = getattr(decision, "engine_mode", "legacy")
             if eval_mode == "legacy":

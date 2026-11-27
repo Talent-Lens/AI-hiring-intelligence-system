@@ -157,11 +157,13 @@ def calculate_total_experience(text: str) -> dict:
     # =========================================================================
     ranges_max = []
     ranges_min = []
+    ft_ranges_max = []
+    intern_ranges_max = []
     matched_date_strings = []
     matched_date_details = []
     year_only_dates = False
 
-    def add_range(sy: int, sm_raw: Optional[str], ey: Optional[int], em_raw: Optional[str], pres: bool):
+    def add_range(sy: int, sm_raw: Optional[str], ey: Optional[int], em_raw: Optional[str], pres: bool, section_tag: str = "EXPERIENCE", line_text: str = ""):
         nonlocal year_only_dates
         if not (1950 <= sy <= current_year + 1):
             return
@@ -205,6 +207,11 @@ def calculate_total_experience(text: str) -> dict:
         e_max = ey_val * 12 + em_latest
         if s_max <= e_max:
             ranges_max.append((s_max, e_max))
+            is_intern_entry = (section_tag in ("INTERNSHIP", "TRAINING")) or bool(re.search(r"\b(?:intern|internship|trainee|apprentice)\b", line_text, re.IGNORECASE))
+            if is_intern_entry:
+                intern_ranges_max.append((s_max, e_max))
+            else:
+                ft_ranges_max.append((s_max, e_max))
 
         s_min = sy * 12 + sm_latest
         e_min = ey_val * 12 + em_earliest
@@ -236,9 +243,9 @@ def calculate_total_experience(text: str) -> dict:
                     is_pres = bool(m.group("pres"))
                     ey = None if is_pres else int(m.group("ey"))
                     em_raw = m.group("em")
-                    add_range(sy, sm_raw, ey, em_raw, is_pres)
+                    add_range(sy, sm_raw, ey, em_raw, is_pres, section_tag=tag, line_text=line)
                     matched_date_strings.append(m.group(0).strip())
-                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag, "line": line.strip()})
                 except Exception:
                     continue
 
@@ -247,9 +254,9 @@ def calculate_total_experience(text: str) -> dict:
                 try:
                     sy = int(m.group("sy"))
                     sm_raw = m.group("sm")
-                    add_range(sy, sm_raw, None, None, True)
+                    add_range(sy, sm_raw, None, None, True, section_tag=tag, line_text=line)
                     matched_date_strings.append(m.group(0).strip())
-                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag, "line": line.strip()})
                 except Exception:
                     continue
 
@@ -259,9 +266,9 @@ def calculate_total_experience(text: str) -> dict:
                     sy = 2000 + int(m.group(1))
                     is_pres = bool(m.group(3))
                     ey = None if is_pres else 2000 + int(m.group(2))
-                    add_range(sy, None, ey, None, is_pres)
+                    add_range(sy, None, ey, None, is_pres, section_tag=tag, line_text=line)
                     matched_date_strings.append(m.group(0).strip())
-                    matched_date_details.append({"date": m.group(0).strip(), "section": tag})
+                    matched_date_details.append({"date": m.group(0).strip(), "section": tag, "line": line.strip()})
                 except Exception:
                     continue
 
@@ -328,9 +335,13 @@ def calculate_total_experience(text: str) -> dict:
 
     total_max_months = merge_and_sum_months(ranges_max)
     total_min_months = merge_and_sum_months(ranges_min)
+    full_time_months = merge_and_sum_months(ft_ranges_max)
+    internship_months = merge_and_sum_months(intern_ranges_max)
 
     years_max = round(total_max_months / 12.0, 1)
     years_min = round(total_min_months / 12.0, 1)
+    full_time_years = round(full_time_months / 12.0, 1)
+    internship_years = round(internship_months / 12.0, 1)
 
     if year_only_dates:
         final_years = round((years_min + years_max) / 2.0, 1)
@@ -341,15 +352,17 @@ def calculate_total_experience(text: str) -> dict:
 
     tenure_range = [years_min, years_max]
 
-    # Detect if all dated experience came strictly from internship/training sections
+    # Detect if all dated experience came strictly from internship/training sections or intern titles
     matched_sections = set(d.get("section") for d in matched_date_details if isinstance(d, dict))
-    has_fulltime_exp = any(s in ("EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY") for s in matched_sections)
-    is_internship_only = bool(matched_sections and not has_fulltime_exp and any(s in ("INTERNSHIP", "TRAINING") for s in matched_sections))
+    has_fulltime_exp = (full_time_months > 0) and any(s in ("EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY") for s in matched_sections)
+    is_internship_only = bool(intern_ranges_max and full_time_months == 0)
 
     if final_years > 0:
         return {
             "years": final_years,
             "total_experience": final_years,
+            "full_time_years": full_time_years,
+            "internship_years": internship_years,
             "years_min": years_min,
             "years_max": years_max,
             "tenure_range_years": tenure_range,
@@ -484,3 +497,69 @@ def extract_required_experience(job_text: str) -> dict:
         return {"years": years, "source": "stated"}
         
     return {"years": 3, "source": "default"}
+
+
+def extract_experience_roles(text: str, required_skills: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """
+    Extracts structured role entries (title, company, dates, is_internship, relevance)
+    from Experience / Internship sections without fabricating missing dates.
+    """
+    sections = split_resume_into_sections(text)
+    roles: List[Dict[str, Any]] = []
+    req_lower = [s.lower().strip() for s in (required_skills or []) if s and s.strip()]
+
+    date_re = re.compile(
+        r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{4})"
+        r"\s*(?:-|–|—|\bto\b|\btill\b)\s*"
+        r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{4}|present|current|now|today)",
+        re.IGNORECASE,
+    )
+
+    for tag in ("EXPERIENCE", "INTERNSHIP"):
+        sec_text = sections.get(tag, "")
+        if not sec_text:
+            continue
+        lines = [ln.strip() for ln in sec_text.splitlines() if ln.strip()]
+        for idx, line in enumerate(lines):
+            m = date_re.search(line)
+            if not m:
+                continue
+            dates_str = m.group(0).strip()
+            header_part = (line[:m.start()] + " " + line[m.end():]).strip(" |-–—,")
+            if not header_part and idx > 0:
+                header_part = lines[idx - 1]
+
+            title = header_part
+            company = ""
+            for sep in (" at ", " @ ", " | ", " - ", " — ", ", "):
+                if sep in header_part:
+                    parts = [p.strip() for p in header_part.split(sep, 1)]
+                    title, company = parts[0], parts[1]
+                    break
+
+            is_intern = (tag == "INTERNSHIP") or bool(re.search(r"\b(?:intern|internship|trainee|apprentice)\b", f"{title} {line}", re.IGNORECASE))
+
+            # Collect following bullets until next dated line for JD relevance check
+            bullet_lines = []
+            for next_ln in lines[idx + 1:]:
+                if date_re.search(next_ln):
+                    break
+                bullet_lines.append(next_ln)
+            role_ctx = (header_part + " " + " ".join(bullet_lines)).lower()
+
+            if req_lower:
+                hits = sum(1 for sk in req_lower if sk in role_ctx)
+                relevance = round(min(1.0, hits / max(min(len(req_lower), 5), 1)), 2)
+            else:
+                relevance = None
+
+            roles.append({
+                "title": title or "Unknown Role",
+                "company": company or "Unknown",
+                "dates": dates_str,
+                "is_internship": is_intern,
+                "section": tag,
+                "relevance_score": relevance,
+            })
+
+    return roles

@@ -134,7 +134,12 @@ def build_insights(
             rating_or_depth=s["rating"],
             quote=s["quote"],
             quote_span=s["span"],
-            reasoning=s["reasoning"]
+            reasoning=s["reasoning"],
+            summary=(
+                f"Applied in candidate work/projects: \"{s['quote']}\" (depth {int(s['depth'])} of 4)."
+                if s["quote"]
+                else s["reasoning"]
+            ),
         )
         for s in selected_strengths
     ]
@@ -198,6 +203,11 @@ def build_insights(
                 c_quote = ""
                 c_span = None
                 r_depth = "not evidenced"
+            elif match_level == "mentioned_only":
+                reasoning = "Listed in Skills/Keywords without practical project or work proof"
+                c_quote = clean_quote(quote) if (quote and is_trusted_verified) else ""
+                c_span = span if is_trusted_verified else None
+                r_depth = "mentioned_only (depth 1 of 4)"
             elif is_depth_concern:
                 reasoning = f"Evidenced below expected depth ({int(depth)} of 4 vs expected {expected_d:.1f})"
                 c_quote = clean_quote(quote) if (quote and is_trusted_verified) else ""
@@ -241,7 +251,12 @@ def build_insights(
                 rating_or_depth=c["rating"],
                 quote=c["quote"],
                 quote_span=c["span"],
-                reasoning=c["reasoning"]
+                reasoning=c["reasoning"],
+                summary=(
+                    f"{c['reasoning']} — \"{c['quote']}\""
+                    if c["quote"]
+                    else c["reasoning"]
+                ),
             )
             for c in concern_candidates[:3]
         ]

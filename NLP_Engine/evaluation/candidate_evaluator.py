@@ -215,17 +215,54 @@ def evaluate_from_reply(
                         flags_dict.setdefault("repaired_quotes", []).append(c_name)
 
                 if not quote_verified:
-                    curr_level = eval_item.match_level.lower()
-                    downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
-                    eval_item.match_level = downgraded_level
-                    eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
-                    flags_dict.setdefault("unverified_quote_downgrades", []).append(c_name)
-                    flags_dict.setdefault("unverified_quote_details", []).append(
-                        {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
+                    # Retrieval-failure recovery ONLY when the quote itself is a real short mention
+                    # of the competency (e.g. "Git", "Skills: Git"), a PII-redacted URL placeholder
+                    # ("[URL_1]"), or a verbatim substring of resume_text (never invented prose).
+                    recovered_line = None
+                    raw_low = raw_quote.lower()
+                    mentions_comp_or_alias = (
+                        c_name_lower in raw_low
+                        or ("git" in c_name_lower and any(g in raw_low for g in ("git", "github", "gitlab")))
                     )
-                    quote_verified = False
-                    quote_span = (-1, -1)
-                    verification_src = None
+                    is_short_or_placeholder = (
+                        (len(raw_quote.split()) < quote_verifier.min_words and mentions_comp_or_alias)
+                        or "[URL_" in raw_quote
+                        or raw_low in resume_text.lower()
+                    )
+                    if is_short_or_placeholder:
+                        search_terms = [raw_quote.lower(), c_name_lower]
+                        if "git" in c_name_lower:
+                            search_terms.extend(["git", "github", "gitlab"])
+                        for ln in resume_text.splitlines():
+                            ln_s = ln.strip()
+                            if not ln_s:
+                                continue
+                            ln_low = ln_s.lower()
+                            if any(re.search(r"(?<![a-z0-9_+#])" + re.escape(t) + r"(?![a-z0-9_+#])", ln_low) for t in search_terms if t):
+                                recovered_line = ln_s
+                                break
+
+                    if recovered_line and recovered_line.lower() in resume_text.lower():
+                        idx_rec = resume_text.lower().find(recovered_line.lower())
+                        quote_verified = True
+                        quote_span = (idx_rec, idx_rec + len(recovered_line))
+                        verification_src = verification_source_name
+                        raw_quote = recovered_line
+                        eval_item.evidence_quote = recovered_line
+                        verified_count += 1
+                        flags_dict.setdefault("repaired_quotes", []).append(c_name)
+                    else:
+                        curr_level = eval_item.match_level.lower()
+                        downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
+                        eval_item.match_level = downgraded_level
+                        eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
+                        flags_dict.setdefault("unverified_quote_downgrades", []).append(c_name)
+                        flags_dict.setdefault("unverified_quote_details", []).append(
+                            {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
+                        )
+                        quote_verified = False
+                        quote_span = (-1, -1)
+                        verification_src = None
 
         # 4. Chunk Semantic Similarity
         c_sim = chunk_matches.get(c_name, {}).get("similarity", 0.0)
@@ -381,7 +418,11 @@ def evaluate_candidate(
     imp_rank = {"must": 0, "should": 1, "standard": 2, "nice": 3}
     top_competencies = sorted(
         merged_competencies,
-        key=lambda c: (imp_rank.get(str(c.get("importance", "standard")).lower(), 2), -float(c.get("weight", 1.0) or 1.0))
+        key=lambda c: (
+            imp_rank.get(str(c.get("importance", "standard")).lower(), 2),
+            -float(c.get("weight", 1.0) or 1.0),
+            str(c.get("name", "")).lower().strip(),
+        )
     )[:15]
 
     competencies_summary = json.dumps(

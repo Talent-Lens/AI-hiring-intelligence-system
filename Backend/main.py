@@ -696,6 +696,7 @@ def _process_interview_submission(
             "face_presence_pct": round(sum(c.get("face_presence_pct", 0.0) for c in cv_results_list) / n_cv, 1),
             "downward_gaze_pct": round(sum(c.get("downward_gaze_pct", 0.0) for c in cv_results_list) / n_cv, 1),
             "multi_face_detected": any(c.get("multi_face_detected", False) for c in cv_results_list),
+            "phone_detected": any(c.get("phone_detected", False) for c in cv_results_list),
             "integrity_status": integ,
             "proctoring_flags": all_flags or ["Clean session"],
             "analysis_source": "recorded_video",
@@ -708,7 +709,9 @@ def _process_interview_submission(
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
         flags.append(f"Tab switch / window blur detected ({tab_switches}x)")
         agg_cv["proctoring_flags"] = flags
-        if agg_cv.get("integrity_status") == "VERIFIED":
+        if tab_switches >= 2:
+            agg_cv["integrity_status"] = "FLAGGED"
+        elif agg_cv.get("integrity_status") == "VERIFIED":
             agg_cv["integrity_status"] = "REVIEW_RECOMMENDED"
     if camera_drops > 0:
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
@@ -730,6 +733,7 @@ def _process_interview_submission(
         nlp_tier=nlp_snap.get("nlp_tier"),
         nlp_confidence_label=nlp_snap.get("nlp_confidence_label"),
         score_source=nlp_snap.get("score_source"),
+        cv_metrics=agg_cv,
     )
     pre_pct = round(nlp_norm * 100, 1)
     final_verdict["pre_interview_nlp_score"] = pre_pct

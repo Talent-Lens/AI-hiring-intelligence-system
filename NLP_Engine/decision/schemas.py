@@ -29,6 +29,7 @@ class ScoreBreakdown(BaseModel):
     weights_used: Dict[str, float] = Field(default_factory=dict)
     overlap_discounts_applied: Dict[str, float] = Field(default_factory=dict)
     scoring_version: str = "1.0.0"
+    rounding_policy: str = "half_up_2dp"
 
 
 class EligibilityItem(BaseModel):
@@ -61,6 +62,7 @@ class GroundedInsight(BaseModel):
     quote: str
     quote_span: Optional[Tuple[int, int]] = None
     reasoning: str = ""
+    summary: str = ""
 
 
 class CandidateDecision(BaseModel):
@@ -72,9 +74,12 @@ class CandidateDecision(BaseModel):
     caps_applied: List[str] = Field(default_factory=list)
     needs_review: bool = False
     score_breakdown: ScoreBreakdown
+    score_components: Dict[str, float] = Field(default_factory=dict)
+    competency_evaluations: List[Dict[str, Any]] = Field(default_factory=list)
     eligibility: EligibilityResult
     strengths: List[GroundedInsight] = Field(default_factory=list)
     concerns: List[GroundedInsight] = Field(default_factory=list)
+    recommendations: List[str] = Field(default_factory=list)
     verdict: str
     flags: List[Flag] = Field(default_factory=list)
     engine_mode: str = "llm"

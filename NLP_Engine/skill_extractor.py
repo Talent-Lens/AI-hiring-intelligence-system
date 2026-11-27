@@ -103,7 +103,7 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
             if not validate_ambiguous_skill(skill_name, doc.text, sent_text):
                 continue
             extracted.add(skill_name)
-        return list(extracted)
+        return sorted(extracted)
     
     skill_evidence = {}
     evidence_scores = {}

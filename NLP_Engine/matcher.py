@@ -91,8 +91,8 @@ def compute_rule_score(required_skills, resume_skills, skill_weights):
     else:
         skill_coverage = 0
 
-    matched_required = list(matched_required)
-    missing_required = list(missing_required)
+    matched_required = sorted(matched_required)
+    missing_required = sorted(missing_required)
 
     total_weight = sum(skill_weights.get(skill, 1) for skill in required_skills)
 
@@ -184,8 +184,8 @@ def match_resume_to_job(
         missing_required.discard(req_s)
     skill_coverage = len(matched_required) / len(skill_weights) if skill_weights else 0.0
 
-    matched_required = list(matched_required)
-    missing_required = list(missing_required)
+    matched_required = sorted(matched_required)
+    missing_required = sorted(missing_required)
 
     # Classified Skills & Evidence Mapping
     categorized_skills = classify_skills_by_section(resume_text, required_skills, semantic_skill_matches)

@@ -61,6 +61,7 @@ class GroqProvider(LLMProvider):
             "model": model,
             "messages": messages,
             "temperature": self.temperature,
+            "seed": 42,
             "max_tokens": self.max_output_tokens,
             "response_format": {"type": "json_object"}
         }
@@ -95,7 +96,7 @@ class GroqProvider(LLMProvider):
 
         # Handle Model Not Found (404)
         if response.status_code == 404 or "model_not_found" in response.text.lower() or "does not exist" in response.text.lower():
-            raise ModelNotFound(f"Groq model '{model_name}' not found: {response.text}", model=model_name, provider=self.name)
+            raise ModelNotFound(f"Groq model '{model}' not found: {response.text}", model=model, provider=self.name)
 
         # Handle 5xx
         if response.status_code >= 500:
