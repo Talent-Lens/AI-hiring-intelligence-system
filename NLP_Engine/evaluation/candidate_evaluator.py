@@ -378,21 +378,24 @@ def evaluate_candidate(
         except Exception:
             pass
 
+    imp_rank = {"must": 0, "should": 1, "standard": 2, "nice": 3}
+    top_competencies = sorted(
+        merged_competencies,
+        key=lambda c: (imp_rank.get(str(c.get("importance", "standard")).lower(), 2), -float(c.get("weight", 1.0) or 1.0))
+    )[:15]
+
     competencies_summary = json.dumps(
         [
             {
                 "name": c["name"],
                 "source": c.get("source", "stated"),
                 "importance": c.get("importance", "standard"),
-                "jd_context": c.get("jd_context", ""),
-                "description": c.get("description", ""),
-                "acceptable_alternatives": c.get("acceptable_alternatives", []),
-                "level_expectation": c.get("level_expectation", ""),
-                "overlaps_with": c.get("overlaps_with", [])
+                "jd_context": (c.get("jd_context", "") or "")[:140],
+                "acceptable_alternatives": c.get("acceptable_alternatives", [])[:5],
+                "level_expectation": (c.get("level_expectation", "") or "")[:120],
             }
-            for c in merged_competencies
-        ],
-        indent=2
+            for c in top_competencies
+        ]
     )
 
     user_prompt = (
