@@ -404,8 +404,8 @@ def evaluate_candidate(
         f"CANDIDATE RESUME (UNTRUSTED CONTENT):\n{fenced_text}"
     )
 
-    # Runtime privacy check
-    assert_privacy_guaranteed(user_prompt, pii_mapping, filename=filename)
+    # Runtime privacy check on the candidate resume payload (never false-fail on JD emails/terms)
+    assert_privacy_guaranteed(fenced_text, pii_mapping, filename=filename)
 
     try:
         assessment, usage = orchestrator.execute_structured(
