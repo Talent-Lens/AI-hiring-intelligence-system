@@ -1,3 +1,10 @@
+FROM node:22-alpine AS frontend-builder
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -16,8 +23,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 RUN python -m spacy download en_core_web_sm
 
-# Copy application files
+# Copy application files & built React bundle
 COPY . .
+COPY --from=frontend-builder /static/app ./static/app
 
 # Expose port 7860 (Hugging Face Spaces default port)
 EXPOSE 7860

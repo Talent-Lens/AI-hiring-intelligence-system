@@ -48,10 +48,12 @@ app.add_middleware(
     allow_headers=["*","ngrok-skip-browser-warning"],
 )
 
-# Serve index.html at root with no-cache headers to prevent browser caching
+# Serve React SPA build at root with fallback to legacy index.html
 @app.get("/")
 def serve_frontend():
-    return FileResponse("index.html", headers={
+    react_index = os.path.join("static", "app", "index.html")
+    target = react_index if os.path.isfile(react_index) else "index.html"
+    return FileResponse(target, headers={
         "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
         "Pragma": "no-cache",
         "Expires": "0"
