@@ -4,9 +4,6 @@ from sklearn.metrics.pairwise import cosine_similarity
 from NLP_Engine.model_singleton import get_model
 from NLP_Engine.skill_synonyms import are_distinct_siblings
 
-# Load embedding model
-model = get_model()
-
 # Thread-safe cache for skill embeddings
 _skill_cache = {}
 _skill_cache_lock = threading.Lock()
@@ -19,6 +16,7 @@ def _ensure_skill_embeddings(skills):
     with _skill_cache_lock:
         missing = [s for s in unique if s not in _skill_cache]
     if missing:
+        model = get_model()
         encoded = np.asarray(
             model.encode(missing, convert_to_tensor=False, show_progress_bar=False),
             dtype=np.float32,

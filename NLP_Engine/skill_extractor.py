@@ -1,15 +1,18 @@
-import spacy
 import re
+import threading as _threading
 from spacy.matcher import PhraseMatcher
 from NLP_Engine.experience_extractor import split_resume_into_sections
+from NLP_Engine.model_singleton import get_spacy_nlp
 from NLP_Engine.skill_db import MASTER_SKILLS, ALL_SKILLS
 from NLP_Engine.skill_synonyms import CANONICAL_MAP, normalize_skills
 from NLP_Engine.core.ambiguous_guard import is_stoplisted, validate_ambiguous_skill
 
 SOFT_SKILLS = MASTER_SKILLS["soft_skills"]
 
-# Load spacy model once
-nlp = spacy.load("en_core_web_sm")
+_SKILL_LOCK = _threading.RLock()
+_EXTRACT_SKILLS_CACHE = {}
+_nlp_inst = None
+_matcher_inst = None
 
 # ── Build SKILL_DB from ALL_SKILLS + CANONICAL_MAP ───────────────────────────
 # SKILL_DB maps canonical_skill -> [all surface forms that should match it]
@@ -51,12 +54,20 @@ for k, v in EXTRA_SKILLS.items():
     else:
         SKILL_DB[k] = v
 
-# ── Build spacy PhraseMatcher ─────────────────────────────────────────────────
-matcher = PhraseMatcher(nlp.vocab, attr="LOWER")
-for canonical, variations in SKILL_DB.items():
-    patterns = [nlp.make_doc(text) for text in variations if text.strip()]
-    if patterns:
-        matcher.add(canonical, patterns)
+def _ensure_nlp_and_matcher():
+    global _nlp_inst, _matcher_inst
+    if _nlp_inst is None or _matcher_inst is None:
+        with _SKILL_LOCK:
+            if _nlp_inst is None or _matcher_inst is None:
+                nlp_local = get_spacy_nlp()
+                m_local = PhraseMatcher(nlp_local.vocab, attr="LOWER")
+                for canonical, variations in SKILL_DB.items():
+                    patterns = [nlp_local.make_doc(text) for text in variations if text.strip()]
+                    if patterns:
+                        m_local.add(canonical, patterns)
+                _nlp_inst = nlp_local
+                _matcher_inst = m_local
+    return _nlp_inst, _matcher_inst
 
 
 def score_evidence_quality(text, skill_name):
@@ -90,12 +101,13 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
     """
     Core logic to extract skills from a pre-processed Spacy Doc.
     """
-    matches = matcher(doc)
+    nlp_inst, matcher_inst = _ensure_nlp_and_matcher()
+    matches = matcher_inst(doc)
 
     if not include_evidence:
         extracted = set()
         for match_id, start, end in matches:
-            skill_name = nlp.vocab.strings[match_id]
+            skill_name = nlp_inst.vocab.strings[match_id]
             span = doc[start:end]
             sent_text = span.sent.text.strip() if span.sent else ""
             if is_stoplisted(skill_name) or is_stoplisted(span.text):
@@ -112,7 +124,7 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
     lines = [line.strip() for line in text.split('\n') if line.strip()]
 
     for match_id, start, end in matches:
-        skill_name = nlp.vocab.strings[match_id]
+        skill_name = nlp_inst.vocab.strings[match_id]
         span = doc[start:end]
         matched_text = span.text
         sent_text = span.sent.text.strip() if span.sent else ""
@@ -177,12 +189,6 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
 
     return skill_evidence
 
-import threading as _threading
-
-_SKILL_LOCK = _threading.Lock()
-_EXTRACT_SKILLS_CACHE = {}
-
-
 def extract_skills(text: str, include_evidence: bool = False):
     if not text:
         return {} if include_evidence else []
@@ -193,7 +199,8 @@ def extract_skills(text: str, include_evidence: bool = False):
         return dict(cached) if include_evidence else list(cached)
 
     with _SKILL_LOCK:
-        doc = nlp(text)
+        nlp_inst, _ = _ensure_nlp_and_matcher()
+        doc = nlp_inst(text)
     result = _extract_skills_from_doc(doc, include_evidence)
 
     with _SKILL_LOCK:
@@ -207,7 +214,8 @@ def batch_extract_skills(texts: list, include_evidence: bool = False):
     HIGH SPEED: Extracts skills for multiple texts at once using nlp.pipe.
     """
     with _SKILL_LOCK:
-        docs = list(nlp.pipe(texts))
+        nlp_inst, _ = _ensure_nlp_and_matcher()
+        docs = list(nlp_inst.pipe(texts))
     return [_extract_skills_from_doc(doc, include_evidence) for doc in docs]
 
 def classify_skills_by_section(text: str, required_skills: set = None, semantic_matches: dict = None):

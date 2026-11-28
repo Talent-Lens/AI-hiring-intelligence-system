@@ -9,6 +9,11 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Persist baked HF model weights inside the container for instant offline cold starts
+ENV HF_HOME=/app/.cache/huggingface \
+    TOKENIZERS_PARALLELISM=false \
+    PYTHONUNBUFFERED=1
+
 # Install Linux system dependencies required by OpenCV and audio/video processing
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
@@ -20,8 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements and install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-RUN python -m spacy download en_core_web_sm
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python -m spacy download en_core_web_sm \
+    && python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
 
 # Copy application files & built React bundle
 COPY . .

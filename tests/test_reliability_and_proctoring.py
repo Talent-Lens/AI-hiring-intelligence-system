@@ -260,3 +260,19 @@ def test_webm_negative_frame_count_still_samples_full_video_and_detects_late_mul
     assert indices[0] == 0
     assert indices[-1] >= 115  # covers the end of the recording, not just the first 24 frames!
     assert any(idx >= 60 for idx in indices)
+
+
+def test_backend_imports_lazily_without_blocking_on_heavy_models():
+    """Importing Backend.main must not eagerly load SentenceTransformer or SpaCy before serving /health."""
+    import subprocess
+    import sys
+
+    code = (
+        "import os; os.environ['HV_SKIP_STARTUP_WARMUP']='1'; "
+        "import Backend.main, NLP_Engine.model_singleton as ms; "
+        "assert ms._model is None and ms._spacy_nlp is None, (ms._model, ms._spacy_nlp); "
+        "from fastapi.testclient import TestClient; "
+        "c = TestClient(Backend.main.app); "
+        "assert c.get('/health').json() == {'status': 'ok'}"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

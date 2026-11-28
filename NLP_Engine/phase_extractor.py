@@ -1,7 +1,5 @@
-import spacy
 import re
-
-nlp = spacy.load("en_core_web_sm")
+from NLP_Engine.model_singleton import get_spacy_nlp
 
 STOP_WORDS = {
     "we",
@@ -34,7 +32,7 @@ def clean_phrase(text):
 
 def extract_technical_phrases(text):
 
-    doc = nlp(text)
+    doc = get_spacy_nlp()(text)
     phrases = []
 
     for chunk in doc.noun_chunks:

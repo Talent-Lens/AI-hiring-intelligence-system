@@ -59,6 +59,26 @@ def serve_frontend():
         "Expires": "0"
     })
 
+@app.on_event("startup")
+def _warm_nlp_models_async():
+    """Warm heavy NLP singletons in a daemon thread so /health and / bind immediately."""
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("HV_SKIP_STARTUP_WARMUP") == "1":
+        return
+    import threading
+
+    def _bg_warm():
+        try:
+            from NLP_Engine.model_singleton import get_model
+            from NLP_Engine.skill_extractor import _ensure_nlp_and_matcher
+
+            get_model()
+            _ensure_nlp_and_matcher()
+        except Exception as exc:
+            print(f"[Startup Warmup] Non-fatal warning: {exc}")
+
+    threading.Thread(target=_bg_warm, name="nlp-warmup", daemon=True).start()
+
+
 @app.get("/health")
 @app.get("/api/health")
 def health_check():

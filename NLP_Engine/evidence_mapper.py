@@ -3,10 +3,8 @@ from sklearn.metrics.pairwise import cosine_similarity
 import re
 from NLP_Engine.core.jd_segmenter import is_logistics_or_eligibility, is_perks_or_benefits
 
-# Load model (Singleton pattern for efficiency if needed, but here simple local)
-# In production, we'd share this with matcher.py
+# Lazy singleton loader (avoids blocking server startup on import)
 from NLP_Engine.model_singleton import get_model
-model = get_model()
 
 # Cache for job embeddings
 _job_evidence_cache = {}
@@ -28,6 +26,7 @@ def extract_semantic_evidence(job_text, resume_text, threshold=0.60):
     if not job_sentences or not resume_sentences:
         return []
 
+    model = get_model()
     # 2. Encode
     # Cache job embeddings to avoid Redundant work in loops
     job_key = "\n".join(job_sentences)

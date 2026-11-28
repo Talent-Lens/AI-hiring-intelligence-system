@@ -35,10 +35,9 @@ MIN_CONCRETE_SKILLS = _SCORING_CFG.get("thresholds", {}).get("min_concrete_skill
 JD_SUFFICIENCY_THRESHOLD = _SCORING_CFG.get("thresholds", {}).get("jd_sufficiency_threshold", 40)
 from NLP_Engine.jd.sufficiency import compute_jd_sufficiency
 # ----------------------------
-# LOAD MODEL (Singleton)
+# LOAD MODEL (Lazy Singleton)
 # ----------------------------
 from NLP_Engine.model_singleton import get_model
-model = get_model()
 
 # ----------------------------
 # SEMANTIC SCORE
@@ -48,6 +47,7 @@ _resume_embedding_cache = {}
 _embedding_cache_lock = threading.Lock()
 
 def compute_semantic_score(job_text, resume_text):
+    model = get_model()
     with _embedding_cache_lock:
         job_embedding = _job_embedding_cache.get(job_text)
     if job_embedding is None:

@@ -1,8 +1,5 @@
-from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
-
-# Load once (global model)
-model = SentenceTransformer("all-MiniLM-L6-v2")
+from NLP_Engine.model_singleton import get_model
 
 #cache for skill embeddings
 skill_embedding_cache = {}
@@ -12,7 +9,7 @@ def get_skill_embedding(skill):
     if skill in skill_embedding_cache:
         return skill_embedding_cache[skill]
 
-    embedding = model.encode(skill, convert_to_tensor=False, show_progress_bar=False)
+    embedding = get_model().encode(skill, convert_to_tensor=False, show_progress_bar=False)
     skill_embedding_cache[skill] = embedding
 
     return embedding
