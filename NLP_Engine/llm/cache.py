@@ -4,6 +4,7 @@ import sqlite3
 import json
 import time
 import hashlib
+import threading
 from typing import Optional, Dict, Any, Tuple
 from pathlib import Path
 
@@ -26,11 +27,13 @@ class LLMCache:
     def __init__(self, db_path: str = "cache/llm_cache.db", default_ttl_seconds: int = 604800):
         self.db_path = db_path
         self.default_ttl = default_ttl_seconds
+        self._lock = threading.Lock()
         self._ensure_table()
 
     def _ensure_table(self):
         os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
-        with sqlite3.connect(self.db_path) as conn:
+        with self._lock, sqlite3.connect(self.db_path, timeout=15.0) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS response_cache (
                     cache_key TEXT PRIMARY KEY,
@@ -130,7 +133,7 @@ class LLMCache:
         expires_at = now + ttl if ttl > 0 else 0.0
 
         try:
-            with sqlite3.connect(self.db_path, timeout=10.0) as conn:
+            with self._lock, sqlite3.connect(self.db_path, timeout=15.0) as conn:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO response_cache

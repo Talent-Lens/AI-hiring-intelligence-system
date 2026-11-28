@@ -134,22 +134,25 @@ def extract_text_from_pdf(path: str, return_layout: bool = False):
     try:
         import fitz
         doc = fitz.open(path)
-        for page in doc:
-            W = page.rect.width
-            raw_blocks = page.get_text("blocks")
-            blocks = [b for b in raw_blocks if b[6] == 0 and b[4].strip()]
-            if len(blocks) < 6:
-                continue
-            for split_x in range(int(0.25 * W), int(0.65 * W), 5):
-                left = [b for b in blocks if b[2] <= split_x + 5]
-                right = [b for b in blocks if b[0] >= split_x - 5]
-                spanning = [b for b in blocks if b[0] < split_x - 5 and b[2] > split_x + 5]
-                if len(left) >= 2 and len(right) >= 2:
-                    if len(spanning) / len(blocks) < 0.15:
-                        is_multi = True
-                        break
-            if is_multi:
-                break
+        try:
+            for page in doc:
+                W = page.rect.width
+                raw_blocks = page.get_text("blocks")
+                blocks = [b for b in raw_blocks if b[6] == 0 and b[4].strip()]
+                if len(blocks) < 6:
+                    continue
+                for split_x in range(int(0.25 * W), int(0.65 * W), 5):
+                    left = [b for b in blocks if b[2] <= split_x + 5]
+                    right = [b for b in blocks if b[0] >= split_x - 5]
+                    spanning = [b for b in blocks if b[0] < split_x - 5 and b[2] > split_x + 5]
+                    if len(left) >= 2 and len(right) >= 2:
+                        if len(spanning) / len(blocks) < 0.15:
+                            is_multi = True
+                            break
+                if is_multi:
+                    break
+        finally:
+            doc.close()
     except Exception as e:
         logger.warning(f"PyMuPDF layout detection failed for {path}: {e}")
         is_multi = False
@@ -161,34 +164,37 @@ def extract_text_from_pdf(path: str, return_layout: bool = False):
             import fitz
             doc = fitz.open(path)
             page_texts = []
-            for page in doc:
-                W = page.rect.width
-                raw_blocks = page.get_text("blocks")
-                blocks = [b for b in raw_blocks if b[6] == 0 and b[4].strip()]
-                best_split = int(0.35 * W)
-                for split_x in range(int(0.25 * W), int(0.65 * W), 5):
-                    left = [b for b in blocks if b[2] <= split_x + 5]
-                    right = [b for b in blocks if b[0] >= split_x - 5]
-                    spanning = [b for b in blocks if b[0] < split_x - 5 and b[2] > split_x + 5]
-                    if len(left) >= 3 and len(right) >= 3 and len(spanning) / len(blocks) < 0.15:
-                        best_split = split_x
-                        break
+            try:
+                for page in doc:
+                    W = page.rect.width
+                    raw_blocks = page.get_text("blocks")
+                    blocks = [b for b in raw_blocks if b[6] == 0 and b[4].strip()]
+                    best_split = int(0.35 * W)
+                    for split_x in range(int(0.25 * W), int(0.65 * W), 5):
+                        left = [b for b in blocks if b[2] <= split_x + 5]
+                        right = [b for b in blocks if b[0] >= split_x - 5]
+                        spanning = [b for b in blocks if b[0] < split_x - 5 and b[2] > split_x + 5]
+                        if len(left) >= 3 and len(right) >= 3 and len(spanning) / len(blocks) < 0.15:
+                            best_split = split_x
+                            break
 
-                left_b = sorted([b for b in blocks if b[2] <= best_split + 5], key=lambda b: (b[1], b[0]))
-                right_b = sorted([b for b in blocks if b[0] >= best_split - 5], key=lambda b: (b[1], b[0]))
-                top_span = sorted([b for b in blocks if b[0] < best_split - 5 and b[2] > best_split + 5 and b[3] <= 0.20 * page.rect.height], key=lambda b: (b[1], b[0]))
-                bottom_span = sorted([b for b in blocks if b[0] < best_split - 5 and b[2] > best_split + 5 and b not in top_span], key=lambda b: (b[1], b[0]))
+                    left_b = sorted([b for b in blocks if b[2] <= best_split + 5], key=lambda b: (b[1], b[0]))
+                    right_b = sorted([b for b in blocks if b[0] >= best_split - 5], key=lambda b: (b[1], b[0]))
+                    top_span = sorted([b for b in blocks if b[0] < best_split - 5 and b[2] > best_split + 5 and b[3] <= 0.20 * page.rect.height], key=lambda b: (b[1], b[0]))
+                    bottom_span = sorted([b for b in blocks if b[0] < best_split - 5 and b[2] > best_split + 5 and b not in top_span], key=lambda b: (b[1], b[0]))
 
-                parts = []
-                if top_span:
-                    parts.append("\n".join(b[4].strip() for b in top_span))
-                if left_b:
-                    parts.append("\n".join(b[4].strip() for b in left_b))
-                if right_b:
-                    parts.append("\n".join(b[4].strip() for b in right_b))
-                if bottom_span:
-                    parts.append("\n".join(b[4].strip() for b in bottom_span))
-                page_texts.append("\n\n".join(parts))
+                    parts = []
+                    if top_span:
+                        parts.append("\n".join(b[4].strip() for b in top_span))
+                    if left_b:
+                        parts.append("\n".join(b[4].strip() for b in left_b))
+                    if right_b:
+                        parts.append("\n".join(b[4].strip() for b in right_b))
+                    if bottom_span:
+                        parts.append("\n".join(b[4].strip() for b in bottom_span))
+                    page_texts.append("\n\n".join(parts))
+            finally:
+                doc.close()
             text = clean_text("\n\n".join(page_texts))
         except Exception as e:
             logger.warning(f"PyMuPDF extraction failed for {path}: {e}, falling back to pdfplumber")
@@ -200,7 +206,8 @@ def extract_text_from_pdf(path: str, return_layout: bool = False):
         logger.info(f"PDF extraction for {path}: detected layout=single_column. Using standard pdfplumber extraction.")
         try:
             with pdfplumber.open(path) as pdf:
-                page_texts = [p.extract_text() for p in pdf.pages if p.extract_text()]
+                # Extract each page once (calling extract_text() in both filter and value doubles PDF parse cost)
+                page_texts = [t for p in pdf.pages for t in (p.extract_text(),) if t]
                 text = clean_text("\n".join(page_texts))
         except Exception as e:
             logger.warning(f"pdfplumber extraction failed for {path}: {e}")

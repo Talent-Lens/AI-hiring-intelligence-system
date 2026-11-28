@@ -123,47 +123,72 @@ def process_resumes(
             print(f"[NLP Engine] Candidate evaluator import failed: {e}. Falling back to legacy decision mode.")
             use_llm = False
 
+    # Pre-warm embedding singleton once before concurrent workers
+    try:
+        from NLP_Engine.model_singleton import get_model
+        get_model()
+    except Exception:
+        pass
+
+    fast_legacy_prep = bool(enable_decision and use_llm)
     parse_failures = []
     prepared_items = []
+
+    def _prepare_one(idx_p: int, fp: str):
+        r_data = parse_resume(fp, required_skills=job_data["required_skills"])
+        raw_txt = r_data.get("text", "")
+        m_res = match_resume_to_job(job_data, r_data, fast_mode=fast_legacy_prep)
+        s_gap = m_res.get("skill_gap_analysis") or analyze_skill_gap(job_data, r_data)
+        ins = m_res.get("candidate_insights") or {}
+        t_facts = calculate_total_experience(raw_txt)
+        yrs = float(t_facts.get("years", r_data.get("total_experience", 0.0)))
+        t_range = tuple(t_facts.get("tenure_range_years", (yrs, yrs)))
+        y_only = bool(t_facts.get("year_only_dates", False))
+        src = str(t_facts.get("source", r_data.get("experience_source", "none")))
+        r_facts = ResumeFacts(
+            total_experience=yrs,
+            tenure_range=(float(t_range[0]), float(t_range[1])),
+            tenure_source=src,
+            year_only_dates=y_only,
+            raw_text=raw_txt,
+        )
+        return {
+            "idx": idx_p,
+            "file_path": fp,
+            "resume_data": r_data,
+            "raw_text": raw_txt,
+            "match_result": m_res,
+            "skill_gap": s_gap,
+            "insights": ins,
+            "resume_facts": r_facts,
+            "tenure_facts": t_facts,
+        }
+
+    prep_results = {}
+    if len(resume_files) > 1:
+        with ThreadPoolExecutor(max_workers=min(6, len(resume_files))) as prep_pool:
+            future_prep = {
+                prep_pool.submit(_prepare_one, idx, fp): (idx, fp)
+                for idx, fp in enumerate(resume_files)
+            }
+            for fut, (idx_p, fp) in future_prep.items():
+                try:
+                    prep_results[idx_p] = (fut.result(), None)
+                except Exception as exc:
+                    prep_results[idx_p] = (None, exc)
+    elif len(resume_files) == 1:
+        try:
+            prep_results[0] = (_prepare_one(0, resume_files[0]), None)
+        except Exception as exc:
+            prep_results[0] = (None, exc)
+
     for idx, file_path in enumerate(resume_files):
         try:
-            resume_data = parse_resume(
-                file_path,
-                required_skills=job_data["required_skills"]
-            )
-            raw_text = resume_data.get("text", "")
-            candidate_texts.append(raw_text)
-
-            match_result = match_resume_to_job(job_data, resume_data)
-            skill_gap = analyze_skill_gap(job_data, resume_data)
-            insights = match_result.get("candidate_insights") or generate_candidate_insights(match_result, skill_gap, job_data=job_data)
-
-            # Extract rich tenure metrics for decision layer
-            tenure_facts = calculate_total_experience(raw_text)
-            years = float(tenure_facts.get("years", resume_data.get("total_experience", 0.0)))
-            tenure_range = tuple(tenure_facts.get("tenure_range_years", (years, years)))
-            year_only = bool(tenure_facts.get("year_only_dates", False))
-            source = str(tenure_facts.get("source", resume_data.get("experience_source", "none")))
-
-            resume_facts = ResumeFacts(
-                total_experience=years,
-                tenure_range=(float(tenure_range[0]), float(tenure_range[1])),
-                tenure_source=source,
-                year_only_dates=year_only,
-                raw_text=raw_text
-            )
-            prepared_items.append({
-                "idx": idx,
-                "file_path": file_path,
-                "resume_data": resume_data,
-                "raw_text": raw_text,
-                "match_result": match_result,
-                "skill_gap": skill_gap,
-                "insights": insights,
-                "resume_facts": resume_facts,
-                "tenure_facts": tenure_facts,
-            })
-
+            item, prep_err = prep_results.get(idx, (None, RuntimeError("Missing preparation result")))
+            if prep_err is not None:
+                raise prep_err
+            candidate_texts.append(item["raw_text"])
+            prepared_items.append(item)
         except UnsupportedFileType as uft:
             clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
             parse_failures.append({
@@ -186,15 +211,22 @@ def process_resumes(
             traceback.print_exc()
             continue
 
-    # Run LLM evaluations concurrently for eligible resumes
+    # Run LLM evaluations concurrently for eligible resumes with a single shared orchestrator
     llm_eval_map = {}
     if enable_decision and use_llm and candidate_evaluator_fn is not None:
+        from NLP_Engine.llm.orchestrator import LLMOrchestrator
+        shared_orchestrator = LLMOrchestrator()
         llm_targets = [it for it in prepared_items if it["idx"] < max_sync]
         if len(llm_targets) > 1:
             def _run_llm(it):
-                return it["idx"], candidate_evaluator_fn(it["raw_text"], merged_competencies, jd_profile)
+                return it["idx"], candidate_evaluator_fn(
+                    it["raw_text"],
+                    merged_competencies,
+                    jd_profile,
+                    orchestrator=shared_orchestrator,
+                )
 
-            with ThreadPoolExecutor(max_workers=min(4, len(llm_targets))) as pool_exec:
+            with ThreadPoolExecutor(max_workers=min(6, len(llm_targets))) as pool_exec:
                 futures = {pool_exec.submit(_run_llm, it): it for it in llm_targets}
                 for fut, it in futures.items():
                     try:
@@ -205,7 +237,12 @@ def process_resumes(
         elif len(llm_targets) == 1:
             it = llm_targets[0]
             try:
-                llm_eval_map[it["idx"]] = candidate_evaluator_fn(it["raw_text"], merged_competencies, jd_profile)
+                llm_eval_map[it["idx"]] = candidate_evaluator_fn(
+                    it["raw_text"],
+                    merged_competencies,
+                    jd_profile,
+                    orchestrator=shared_orchestrator,
+                )
             except Exception as eval_err:
                 print(f"[NLP Engine] LLM evaluation failed for {it['file_path']}: {eval_err}. Fallback to legacy decision.")
 
@@ -246,6 +283,9 @@ def process_resumes(
 
             decisions.append(decision)
 
+        if not insights:
+            insights = generate_candidate_insights(match_result, skill_gap, job_data=job_data)
+
         clean_filename = re.sub(r'^\d+_', '', os.path.basename(file_path))
         legacy_score = float(match_result.get("final_score", 0.0))
         cand_res = {
@@ -267,8 +307,9 @@ def process_resumes(
             cand_res["fit_score"] = fit_score
             cand_res["nlp_tier"] = decision.recommendation.value
             cand_res["nlp_confidence_label"] = getattr(decision, "confidence_label", "medium")
+            cand_res["score_explanation"] = getattr(decision, "score_explanation", "")
 
-            # Single Source of Truth: derive skill buckets, gaps, and insights from canonical competencies
+            # Single Source of Truth: derive skill buckets, gaps, evidence, and insights from canonical competencies
             if decision.competency_evaluations:
                 buckets = derive_skill_buckets(decision.competency_evaluations)
                 cand_res["demonstrated_skills"] = buckets["demonstrated_skills"]
@@ -281,20 +322,29 @@ def process_resumes(
                     + list(buckets["partial_skills"].keys())
                     + list(buckets["mentioned_only_skills"].keys())
                 )
+                cand_res["skill_evidence"] = {
+                    **buckets["mentioned_only_skills"],
+                    **buckets["partial_skills"],
+                    **buckets["demonstrated_skills"],
+                }
+                missing_set_low = {m.lower().strip() for m in buckets["missing_required"]}
                 cand_res["skill_gap_analysis"] = {
                     "matched_skills": cand_res["matched_required"],
                     "missing_skills": buckets["missing_required"],
                     "critical_skill_gaps": [
                         c["name"] for c in decision.competency_evaluations
                         if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "must"
+                        and c["name"].lower().strip() in missing_set_low
                     ],
                     "moderate_skill_gaps": [
                         c["name"] for c in decision.competency_evaluations
                         if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "standard"
+                        and c["name"].lower().strip() in missing_set_low
                     ],
                     "minor_skill_gaps": [
                         c["name"] for c in decision.competency_evaluations
                         if c.get("classification") == "NOT_EVIDENCED" and c.get("importance") == "nice"
+                        and c["name"].lower().strip() in missing_set_low
                     ],
                 }
                 cand_res["candidate_insights"] = derive_insights_from_canonical(

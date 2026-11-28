@@ -153,11 +153,18 @@ async def resume_endpoint(request: Request):
     job_text = form.get("job_text", "")
     if isinstance(job_text, UploadFile):
         job_text = ""
+    job_text = str(job_text or "").strip()
+
+    if not job_text:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Please enter a job description before scoring resumes."}
+        )
 
     # Extract all uploaded file objects from form across all keys
     raw_files = [v for k, v in form.multi_items() if hasattr(v, "filename") and getattr(v, "filename", None)]
     
-    # Deduplicate UploadFile objects by filename and content hash
+    # Deduplicate UploadFile objects by filename and content hash (reuse already-read bytes)
     upload_list = []
     seen_hashes = set()
     for f_obj in raw_files:
@@ -165,33 +172,28 @@ async def resume_endpoint(request: Request):
         if not filename:
             continue
         file_bytes = await f_obj.read()
-        await f_obj.seek(0)
+        if not file_bytes and hasattr(f_obj.file, "seek"):
+            f_obj.file.seek(0)
+            file_bytes = f_obj.file.read()
         file_hash = (filename, hashlib.md5(file_bytes).hexdigest())
         if file_hash not in seen_hashes:
             seen_hashes.add(file_hash)
-            upload_list.append(f_obj)
+            upload_list.append((f_obj, file_bytes))
 
     if not upload_list:
         return {"error": "No resume files uploaded. Please select at least one PDF, DOCX, or TXT file."}
 
     print(f"[Backend] Received {len(upload_list)} uploaded file(s).")
     saved_paths = []
-    for idx, file_item in enumerate(upload_list):
+    for idx, (file_item, file_bytes) in enumerate(upload_list):
         raw_name = getattr(file_item, "filename", None) or f"resume_{idx+1}.pdf"
         base_name = os.path.basename(raw_name)
         safe_name = f"{idx+1}_{base_name}"
         resume_path = os.path.join(RESUME_UPLOAD_FOLDER, safe_name)
 
-        # Read file byte contents
-        file_bytes = await file_item.read()
-        if not file_bytes:
-            if hasattr(file_item.file, "seek"):
-                file_item.file.seek(0)
-            file_bytes = file_item.file.read()
-
         with open(resume_path, "wb") as f:
             f.write(file_bytes)
-            
+
         print(f"[Backend Upload] Saved {safe_name} ({len(file_bytes)} bytes)")
         saved_paths.append(resume_path)
 
@@ -236,6 +238,8 @@ async def resume_endpoint(request: Request):
     }
     if pool_obj:
         payload["pool"] = pool_obj
+        if pool_obj.get("parse_failures"):
+            payload["parse_failures"] = pool_obj["parse_failures"]
     return payload
 
 @app.get("/analyze-camera/")
@@ -268,11 +272,20 @@ async def analyze_video_interview_endpoint(request: Request):
     else:
         is_written_mode = bool(spoken_text and len(str(spoken_text).strip()) > 0 and audio_file is None and str(form.get("duration", "")) == "2")
 
-    # 1. Computer Vision Camera Gaze & Posture Analysis
-    cv_results = analyze_camera(duration=duration, show_preview=False)
-
-    # 2. Speech-to-Text Transcription via Whisper engine with live browser fallback
+    # 1. Computer Vision Camera Gaze & Posture Analysis (skip opening server camera in written mode)
     if is_written_mode:
+        cv_results = {
+            "eye_contact_score": None,
+            "head_posture_score": None,
+            "confidence_score": 85.0,
+            "face_presence_pct": None,
+            "multi_face_detected": False,
+            "phone_detected": False,
+            "integrity_status": "VERIFIED",
+            "proctoring_flags": ["Written response mode"],
+            "proctoring_evidence": [],
+            "analysis_source": "written",
+        }
         words = str(spoken_text).strip().split()
         stt_results = {
             "transcript": str(spoken_text).strip(),
@@ -281,8 +294,8 @@ async def analyze_video_interview_endpoint(request: Request):
             "pace_rating": "Written Candidate Response",
             "transcription_accuracy": 100.0
         }
-        cv_results["confidence_score"] = 85.0
     else:
+        cv_results = analyze_camera(duration=duration, show_preview=False)
         stt_results = transcribe_audio_file(audio_path, fallback_text=spoken_text)
 
     # 3. Evaluate Spoken/Written Answer against Technical Question
@@ -336,6 +349,13 @@ async def create_screen_job_endpoint(request: Request):
     job_text = form.get("job_text", "")
     if isinstance(job_text, UploadFile):
         job_text = ""
+    job_text = str(job_text or "").strip()
+
+    if not job_text:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Please enter a job description before scoring resumes."}
+        )
 
     blind_mode = str(form.get("blind_mode", "false")).lower() in ("true", "1", "yes")
 
@@ -685,10 +705,17 @@ def _process_interview_submission(
     else:
         n_cv = len(cv_results_list)
         all_flags = []
+        all_evidence = []
+        seen_ev_codes = set()
         for c in cv_results_list:
             for fl in (c.get("proctoring_flags") or []):
                 if fl != "Clean session" and fl not in all_flags:
                     all_flags.append(fl)
+            for ev in (c.get("proctoring_evidence") or []):
+                code = ev.get("code")
+                if code and code not in seen_ev_codes:
+                    seen_ev_codes.add(code)
+                    all_evidence.append(ev)
         statuses = [c.get("integrity_status", "VERIFIED") for c in cv_results_list]
         integ = "FLAGGED" if "FLAGGED" in statuses else ("REVIEW_RECOMMENDED" if "REVIEW_RECOMMENDED" in statuses else "VERIFIED")
         agg_cv = {
@@ -701,6 +728,7 @@ def _process_interview_submission(
             "phone_detected": any(c.get("phone_detected", False) for c in cv_results_list),
             "integrity_status": integ,
             "proctoring_flags": all_flags or ["Clean session"],
+            "proctoring_evidence": all_evidence,
             "analysis_source": "recorded_video",
         }
 
@@ -711,6 +739,13 @@ def _process_interview_submission(
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
         flags.append(f"Tab switch / window blur detected ({tab_switches}x)")
         agg_cv["proctoring_flags"] = flags
+        agg_cv.setdefault("proctoring_evidence", []).append({
+            "code": "tab_switches",
+            "severity": "critical" if tab_switches >= 2 else "warning",
+            "frames_observed": tab_switches,
+            "total_frames": tab_switches,
+            "verified_reason": f"Candidate left the interview tab/window {tab_switches} time(s) during the active session.",
+        })
         if tab_switches >= 2:
             agg_cv["integrity_status"] = "FLAGGED"
         elif agg_cv.get("integrity_status") == "VERIFIED":
@@ -719,6 +754,13 @@ def _process_interview_submission(
         flags = [f for f in (agg_cv.get("proctoring_flags") or []) if f != "Clean session"]
         flags.append(f"Camera interrupted ({camera_drops}x)")
         agg_cv["proctoring_flags"] = flags
+        agg_cv.setdefault("proctoring_evidence", []).append({
+            "code": "camera_drops",
+            "severity": "critical",
+            "frames_observed": camera_drops,
+            "total_frames": camera_drops,
+            "verified_reason": f"Live camera track stopped or disconnected {camera_drops} time(s) during the interview.",
+        })
         agg_cv["integrity_status"] = "FLAGGED"
     agg_cv["tab_switches"] = tab_switches
     agg_cv["camera_drops"] = camera_drops

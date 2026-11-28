@@ -462,6 +462,7 @@ def calculate_multifactor_verdict(
         "integrity_status": integrity_status,
         "integrity_flagged": integrity_flagged,
         "proctoring_flags": proctoring_flags or ["Clean session"],
+        "proctoring_evidence": cvm.get("proctoring_evidence") or [],
         "nlp_tier": nlp_tier,
         "nlp_confidence_label": nlp_confidence_label,
         "score_source": score_source,

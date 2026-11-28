@@ -81,6 +81,7 @@ class CandidateDecision(BaseModel):
     concerns: List[GroundedInsight] = Field(default_factory=list)
     recommendations: List[str] = Field(default_factory=list)
     verdict: str
+    score_explanation: str = ""
     flags: List[Flag] = Field(default_factory=list)
     engine_mode: str = "llm"
 

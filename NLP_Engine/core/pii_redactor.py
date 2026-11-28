@@ -48,11 +48,25 @@ URL_REGEX = re.compile(
     r'(?:linkedin\.com|github\.com)/[A-Za-z0-9_\-\./]+'
 )
 
+import threading as _threading
+
 class PIIRedactor:
     """
     Redacts emails, phone numbers, URLs, and prominent candidate names from resumes
     prior to sending to LLM providers, while strictly preserving technical tokens.
     """
+    _spacy_nlp = None
+    _spacy_lock = _threading.Lock()
+
+    @classmethod
+    def _get_spacy_nlp(cls):
+        if cls._spacy_nlp is not None:
+            return cls._spacy_nlp
+        with cls._spacy_lock:
+            if cls._spacy_nlp is None:
+                import spacy
+                cls._spacy_nlp = spacy.load("en_core_web_sm")
+            return cls._spacy_nlp
 
     @classmethod
     def derive_name_tokens(
@@ -140,10 +154,10 @@ class PIIRedactor:
         # 4. spaCy PERSON entities (restricted strictly to header text)
         if header_lines:
             try:
-                import spacy
-                try:
-                    nlp = spacy.load("en_core_web_sm")
-                    doc = nlp("\n".join(header_lines))
+                nlp = cls._get_spacy_nlp()
+                if nlp is not None:
+                    with cls._spacy_lock:
+                        doc = nlp("\n".join(header_lines))
                     for ent in doc.ents:
                         if ent.label_ == "PERSON":
                             ent_text = ent.text.strip()
@@ -153,9 +167,7 @@ class PIIRedactor:
                                     w_t = w.rstrip('.')
                                     if w_t.upper() not in TECH_PRESERVE and w_t.upper() not in ROLE_AND_DOC_STOPWORDS and len(w_t) >= 2:
                                         name_tokens.add(w_t)
-                except Exception:
-                    pass
-            except ImportError:
+            except Exception:
                 pass
 
         # Combine phrases and tokens, sorted longest first so phrases match before individual tokens

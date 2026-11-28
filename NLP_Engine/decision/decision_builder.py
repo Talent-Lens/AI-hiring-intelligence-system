@@ -150,6 +150,16 @@ def build_decision(
             "legacy_signal_weight": score_bd.legacy_signal_weight,
         }
 
+        legacy_exp = float(getattr(resume_facts, "total_experience", 0.0) if hasattr(resume_facts, "total_experience") else 0.0)
+        leg_explain = (
+            f"Legacy rule+semantic evaluation produced {fit_score:.1f}/100 ({tier.value}): "
+            f"Coverage {score_bd.coverage * score_bd.coverage_weight * 100:.1f}/{score_bd.coverage_weight * 100:.0f}, "
+            f"Depth {score_bd.depth_quality * score_bd.depth_quality_weight * 100:.1f}/{score_bd.depth_quality_weight * 100:.0f}, "
+            f"Level fit {score_bd.level_fit * score_bd.level_fit_weight * 100:.1f}/{score_bd.level_fit_weight * 100:.0f} "
+            f"({legacy_exp:.1f} yrs), Signal {score_bd.legacy_signal * score_bd.legacy_signal_weight * 100:.1f}/{score_bd.legacy_signal_weight * 100:.0f}. "
+            f"Capped at Consider (legacy fallback)."
+        )
+
         return CandidateDecision(
             fit_score=fit_score,
             recommendation=tier,
@@ -166,6 +176,7 @@ def build_decision(
             concerns=[],
             recommendations=canonical_ins["recommendations"],
             verdict=f"Legacy evaluation produced fit score of {fit_score}/100 with low confidence; manual review recommended.",
+            score_explanation=leg_explain,
             flags=flags,
             engine_mode="legacy"
         )
@@ -285,10 +296,23 @@ def build_decision(
                         c.match_level = "mentioned_only"
                         c.depth = 1
 
+    # Only allow deterministic legacy recovery for competencies NOT evaluated/rejected by LLM verification
+    unverified_set = {u.lower().strip() for u in unverified_claims_names if u}
+    safe_legacy_demo = {
+        k: v for k, v in (legacy_result.get("demonstrated_skills", {}) or {}).items()
+        if k.lower().strip() not in unverified_set
+    }
+    safe_legacy_ment = {
+        k: v for k, v in (legacy_result.get("mentioned_only_skills", {}) or {}).items()
+        if k.lower().strip() not in unverified_set
+    }
+
     canonical_comps = build_canonical_competencies_from_evaluations(
         merged_competencies=merged_competencies,
         candidate_evaluations=comp_evals,
         resume_text=raw_resume_text,
+        legacy_demonstrated=safe_legacy_demo,
+        legacy_mentioned=safe_legacy_ment,
     )
     exp_info = {
         "total_experience": getattr(resume_facts, "total_experience", 0.0) if hasattr(resume_facts, "total_experience") else 0.0,
@@ -433,6 +457,26 @@ def build_decision(
         "legacy_signal_weight": score_bd.legacy_signal_weight,
     }
 
+    cov_pts = score_bd.coverage * score_bd.coverage_weight * 100.0
+    dep_pts = score_bd.depth_quality * score_bd.depth_quality_weight * 100.0
+    lvl_pts = score_bd.level_fit * score_bd.level_fit_weight * 100.0
+    leg_pts = score_bd.legacy_signal * score_bd.legacy_signal_weight * 100.0
+    n_proven = sum(1 for ce in canonical_comps if ce.get("classification") == "DIRECT_PROVEN")
+    n_partial = sum(1 for ce in canonical_comps if ce.get("classification") == "PARTIAL")
+    n_ment = sum(1 for ce in canonical_comps if ce.get("classification") == "MENTIONED_ONLY")
+    n_miss = sum(1 for ce in canonical_comps if ce.get("classification") == "NOT_EVIDENCED")
+    cap_note = f" Caps applied: {', '.join(caps_applied)}." if caps_applied else ""
+    unver_note = f" {len(unverified_claims_names)} unverified model claim(s) excluded." if unverified_claims_names else ""
+    score_explanation = (
+        f"Score {fit_score:.1f}/100 ({tier.value}, {conf_label} confidence): "
+        f"Coverage {cov_pts:.1f}/{score_bd.coverage_weight * 100:.0f} "
+        f"({n_proven} proven, {n_partial} partial, {n_ment} mentioned, {n_miss} missing), "
+        f"Depth {dep_pts:.1f}/{score_bd.depth_quality_weight * 100:.0f}, "
+        f"Level fit {lvl_pts:.1f}/{score_bd.level_fit_weight * 100:.0f} ({exp_info['total_experience']:.1f} yrs for {seniority}), "
+        f"Experience/Signal {leg_pts:.1f}/{score_bd.legacy_signal_weight * 100:.0f}."
+        f"{cap_note}{unver_note}"
+    )
+
     return CandidateDecision(
         fit_score=fit_score,
         recommendation=tier,
@@ -449,6 +493,7 @@ def build_decision(
         concerns=concerns,
         recommendations=canonical_ins["recommendations"],
         verdict=verdict,
+        score_explanation=score_explanation,
         flags=flags,
         engine_mode=engine_mode
     )

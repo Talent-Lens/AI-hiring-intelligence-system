@@ -1,4 +1,5 @@
 import cv2
+import numpy as np
 import time
 import os
 import importlib
@@ -30,10 +31,10 @@ def _try_load_mediapipe_face_mesh():
 
 
 def _analyze_frame_with_mediapipe(frame_rgb, face_mesh):
-    """Returns (num_faces, is_eye_contact, is_forward, is_looking_down) using MediaPipe FaceMesh."""
+    """Returns (num_faces, is_eye_contact, is_forward, is_extreme_sideways, is_looking_down) using MediaPipe FaceMesh."""
     res = face_mesh.process(frame_rgb)
     if not res or not res.multi_face_landmarks:
-        return 0, False, False, False
+        return 0, False, False, False, False
 
     num_faces = len(res.multi_face_landmarks)
     lm = res.multi_face_landmarks[0].landmark
@@ -44,18 +45,18 @@ def _analyze_frame_with_mediapipe(frame_rgb, face_mesh):
     right_x = lm[454].x
     span_x = max(abs(right_x - left_x), 1e-4)
     yaw_ratio = (nose_x - left_x) / span_x
-    is_forward = 0.34 <= yaw_ratio <= 0.66
 
     # Vertical pitch (phone / lap-notes check): nose (1) between forehead (10) and chin (152)
     forehead_y = lm[10].y
     chin_y = lm[152].y
     nose_y = lm[1].y
     span_y = max(abs(chin_y - forehead_y), 1e-4)
-    pitch_ratio = (nose_y - forehead_y) / span_y  # ~0.52-0.62 normal; >0.71 indicates looking down at phone/desk
-    is_looking_down = pitch_ratio > 0.71
+    pitch_ratio = (nose_y - forehead_y) / span_y  # ~0.52-0.62 normal; >0.74 indicates looking down at phone/desk
+    is_looking_down = pitch_ratio > 0.74
 
-    # Allow slight leftward/rightward gaze (e.g. reading question prompt on split screen)
-    is_forward = 0.28 <= yaw_ratio <= 0.72
+    # Allow natural leftward/rightward thinking or prompt-reading gaze (0.24..0.76)
+    is_forward = 0.24 <= yaw_ratio <= 0.76
+    is_extreme_sideways = yaw_ratio < 0.16 or yaw_ratio > 0.84
     is_eye_contact = is_forward and (not is_looking_down)
     if len(lm) > 473 and is_eye_contact:
         l_iris_x = lm[468].x
@@ -63,52 +64,74 @@ def _analyze_frame_with_mediapipe(frame_rgb, face_mesh):
         l_inner = lm[133].x
         l_span = max(abs(l_inner - l_outer), 1e-4)
         l_pos = (l_iris_x - min(l_outer, l_inner)) / l_span
-        is_eye_contact = 0.22 <= l_pos <= 0.78
+        is_eye_contact = 0.18 <= l_pos <= 0.82
 
-    return num_faces, is_eye_contact, is_forward, is_looking_down
+    return num_faces, is_eye_contact, is_forward, is_extreme_sideways, is_looking_down
 
 
-def detect_phone_in_frame(frame, faces=None):
+def detect_phone_with_evidence(frame, faces=None):
     """
     Detects an explicit handheld phone / rectangular screen device in the camera frame
-    using edge-contour geometry, rectangularity, and screen/bezel luminance contrast,
-    excluding regions overlapping detected faces.
+    using edge + adaptive contour geometry (including rounded-corner phones), rotated
+    rectangularity, and screen/bezel luminance contrast, excluding face overlaps.
+    Returns (detected: bool, evidence: dict | None).
     """
     if frame is None or not hasattr(frame, "shape"):
-        return False
+        return False, None
     h, w = frame.shape[:2]
     frame_area = float(max(h * w, 1))
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-    edges = cv2.Canny(blurred, 45, 145)
+
+    canny_edges = cv2.Canny(blurred, 45, 145)
+    adap = cv2.adaptiveThreshold(
+        blurred, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 15, 4
+    )
+    adap_edges = cv2.Canny(adap, 40, 120)
+    combined = cv2.bitwise_or(canny_edges, adap_edges)
+
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel, iterations=2)
+    closed = cv2.morphologyEx(combined, cv2.MORPH_CLOSE, kernel, iterations=2)
     contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     face_boxes = list(faces) if faces is not None else []
     for cnt in contours:
         area = cv2.contourArea(cnt)
-        if area < frame_area * 0.015 or area > frame_area * 0.25:
+        if area < frame_area * 0.012 or area > frame_area * 0.25:
             continue
         peri = cv2.arcLength(cnt, True)
         if peri <= 0:
             continue
         approx = cv2.approxPolyDP(cnt, 0.03 * peri, True)
-        if len(approx) != 4 or not cv2.isContourConvex(approx):
+        if not (4 <= len(approx) <= 8):
             continue
+        hull = cv2.convexHull(cnt)
+        hull_area = cv2.contourArea(hull)
+        if hull_area <= 0 or (area / hull_area) < 0.84:
+            continue
+
         bx, by, bw, bh = cv2.boundingRect(approx)
         if bh <= 0 or bw <= 0:
             continue
         # Ignore shapes touching the outer frame border (walls, doors, window frames)
         if bx <= 2 or by <= 2 or (bx + bw) >= (w - 2) or (by + bh) >= (h - 2):
             continue
-        aspect = bw / float(bh)
-        is_portrait_phone = 0.40 <= aspect <= 0.72
-        is_landscape_phone = 1.45 <= aspect <= 2.35
-        if not (is_portrait_phone or is_landscape_phone):
+
+        rect = cv2.minAreaRect(cnt)
+        rw, rh = rect[1]
+        if rw <= 0 or rh <= 0:
             continue
-        rectangularity = area / float(bw * bh)
-        if rectangularity < 0.78:
+        short_s, long_s = min(rw, rh), max(rw, rh)
+        rot_aspect = short_s / long_s
+        box_aspect = bw / float(bh)
+        is_portrait_phone = 0.40 <= box_aspect <= 0.72
+        is_landscape_phone = 1.45 <= box_aspect <= 2.35
+        is_tilted_phone = 0.40 <= rot_aspect <= 0.68
+        if not (is_portrait_phone or is_landscape_phone or is_tilted_phone):
+            continue
+
+        rectangularity = area / float(max(rw * rh, 1.0))
+        if rectangularity < 0.72:
             continue
 
         # Exclude regions that mostly overlap a detected face box
@@ -123,22 +146,44 @@ def detect_phone_in_frame(frame, faces=None):
         if overlaps_face:
             continue
 
-        pad_y = max(1, bh // 8)
-        pad_x = max(1, bw // 8)
-        inner_roi = gray[by + pad_y:by + bh - pad_y, bx + pad_x:bx + bw - pad_x]
-        roi = inner_roi if inner_roi.size > 0 else gray[by:by + bh, bx:bx + bw]
+        # Sample pixels strictly inside the eroded contour (handles tilted phones & thick bezels)
+        cnt_mask = np.zeros((h, w), dtype=np.uint8)
+        cv2.drawContours(cnt_mask, [cnt], -1, 255, -1)
+        erode_r = max(2, min(int(short_s // 8), 14))
+        erode_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * erode_r + 1, 2 * erode_r + 1))
+        inner_mask = cv2.erode(cnt_mask, erode_kernel, iterations=1)
+        roi = gray[inner_mask > 0]
+        if roi.size == 0:
+            roi = gray[cnt_mask > 0]
         if roi.size == 0:
             continue
         mean_val = float(roi.mean())
         std_val = float(roi.std())
 
-        # Phone signature: either a bright backlit screen or dark glossy/matte device slab
+        # Phone signature: either a bright backlit screen or dark glossy/matte device slab with distinct border
         is_lit_screen = mean_val >= 165.0 and std_val >= 8.0
-        is_dark_device = mean_val <= 75.0 and std_val <= 45.0
-        if is_lit_screen or is_dark_device:
-            return True
+        is_dark_device = mean_val <= 78.0 and std_val <= 45.0
+        if is_dark_device:
+            # Verify crisp contrast against immediate surroundings to avoid clothing shadows
+            m_pad = 6
+            outer = gray[max(0, by - m_pad):min(h, by + bh + m_pad), max(0, bx - m_pad):min(w, bx + bw + m_pad)]
+            if outer.size > roi.size and abs(float(outer.mean()) - mean_val) < 10.0 and std_val < 6.0:
+                is_dark_device = False
 
-    return False
+        if is_lit_screen or is_dark_device:
+            return True, {
+                "signature": "lit_screen" if is_lit_screen else "dark_device",
+                "bbox": [int(bx), int(by), int(bw), int(bh)],
+                "area_pct": round((area / frame_area) * 100, 1),
+            }
+
+    return False, None
+
+
+def detect_phone_in_frame(frame, faces=None):
+    """Boolean wrapper around detect_phone_with_evidence."""
+    detected, _ = detect_phone_with_evidence(frame, faces=faces)
+    return detected
 
 
 def _iter_video_frames(video_source, max_duration=2, max_samples=15):
@@ -205,43 +250,55 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
 
     total_frames = 0
     single_face_frames = 0
-    multi_face_detected = False
+    any_face_frames = 0
+    multi_face_frames = 0
     phone_detected_frames = 0
+    phone_signatures = []
     eye_contact_frames = 0
     downward_gaze_frames = 0
+    extreme_sideways_frames = 0
     forward_count = 0
-    left_count = 0
-    right_count = 0
+    natural_sideways_count = 0
+    extreme_sideways_count = 0
 
     try:
-        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=15):
+        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=24):
             frame = cv2.resize(raw_frame, (640, 480))
             total_frames += 1
 
             faces, gray = detector.detect_faces(frame)
-            if detect_phone_in_frame(frame, faces=faces):
+            phone_hit, phone_ev = detect_phone_with_evidence(frame, faces=faces)
+            if phone_hit:
                 phone_detected_frames += 1
+                if phone_ev:
+                    phone_signatures.append(phone_ev["signature"])
 
             if face_mesh is not None:
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                n_faces, mp_eye, mp_fwd, mp_down = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
+                n_faces, mp_eye, mp_fwd, mp_extreme_side, mp_down = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
                 if n_faces > 1:
-                    multi_face_detected = True
+                    multi_face_frames += 1
                 if n_faces >= 1:
+                    any_face_frames += 1
                     if n_faces == 1:
                         single_face_frames += 1
                     if mp_down:
                         downward_gaze_frames += 1
-                    if mp_fwd and not mp_down:
+                    if mp_extreme_side:
+                        extreme_sideways_frames += 1
+                        extreme_sideways_count += 1
+                    elif mp_fwd and not mp_down:
                         forward_count += 1
                     else:
-                        left_count += 1
+                        natural_sideways_count += 1
                     if mp_eye:
                         eye_contact_frames += 1
                     continue
 
             if len(faces) > 1:
-                multi_face_detected = True
+                multi_face_frames += 1
+            if len(faces) >= 1:
+                any_face_frames += 1
             if len(faces) == 1:
                 single_face_frames += 1
 
@@ -256,21 +313,24 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                     eye_mid_x = (centers[0][0] + centers[1][0]) // 2
                     eye_mid_y = (centers[0][1] + centers[1][1]) // 2
                     diff = eye_mid_x - (w // 2)
-                    # Allow natural slight leftward/rightward gaze (reading prompt on screen)
-                    horiz_tol = max(24, int(w * 0.18))
-                    # If eyes drop into lower half of detected face box, candidate is tilting head down (phone/notes)
-                    if eye_mid_y > int(h * 0.58):
+                    # Allow natural slight leftward/rightward gaze (reading prompt / thinking)
+                    natural_tol = max(28, int(w * 0.24))
+                    extreme_tol = max(44, int(w * 0.36))
+                    # Only count downward gaze when eyes are visibly low in the face box (not when glasses/lighting hide eyes)
+                    if eye_mid_y > int(h * 0.63):
                         downward_gaze_frames += 1
-                    if diff > horiz_tol:
-                        right_count += 1
-                    elif diff < -horiz_tol:
-                        left_count += 1
+                    if abs(diff) > extreme_tol:
+                        extreme_sideways_count += 1
+                        extreme_sideways_frames += 1
+                    elif abs(diff) > natural_tol:
+                        # Natural thinking glance sideways: valid visual posture, not cheating
+                        natural_sideways_count += 1
+                        eye_contact = True
                     else:
                         forward_count += 1
                         eye_contact = True
                 elif len(faces) > 0:
-                    # Face detected without visible eyes often indicates head tilted down at phone/desk
-                    downward_gaze_frames += 1
+                    # Face detected without both eyes cleanly found (e.g. glasses/blinking) — treat posture as neutral, NOT downward cheating
                     forward_count += 1
 
                 for (ex, ey, ew, eh) in eyes:
@@ -280,9 +340,9 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                     contours, _ = cv2.findContours(thresh, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
                     if contours:
                         largest = max(contours, key=cv2.contourArea, default=None)
-                        if largest is not None and 30 < cv2.contourArea(largest) < (ew * eh * 0.35):
+                        if largest is not None and 25 < cv2.contourArea(largest) < (ew * eh * 0.38):
                             (px, py, pw, ph) = cv2.boundingRect(largest)
-                            if abs((px + pw // 2) - (ew // 2)) < ew * 0.34 and abs((py + ph // 2) - (eh // 2)) < eh * 0.30:
+                            if abs((px + pw // 2) - (ew // 2)) < ew * 0.38 and abs((py + ph // 2) - (eh // 2)) < eh * 0.34:
                                 contact_count += 1
 
             if contact_count >= 1:
@@ -298,58 +358,148 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
             except Exception:
                 pass
 
-    phone_detected = phone_detected_frames >= (1 if total_frames <= 3 else max(2, int(total_frames * 0.25)))
+    min_multi_frames = 1 if total_frames <= 3 else 2
+    multi_face_detected = multi_face_frames >= min_multi_frames
+    phone_detected = phone_detected_frames >= (1 if total_frames <= 3 else max(2, int(total_frames * 0.20)))
 
-    if total_frames == 0 or (eye_contact_frames == 0 and forward_count == 0 and left_count == 0 and right_count == 0):
+    if total_frames == 0 or (any_face_frames == 0 and eye_contact_frames == 0 and forward_count == 0):
         early_flags = []
+        proctoring_evidence = []
         if is_recorded_file or is_frame_list:
-            early_flags.append("Candidate left camera frame / No face detected")
+            if total_frames == 0:
+                early_flags.append("Video stream unreadable or empty (0 frames decoded)")
+                proctoring_evidence.append({
+                    "code": "unreadable_video",
+                    "severity": "warning",
+                    "frames_observed": 0,
+                    "total_frames": 0,
+                    "verified_reason": "No video frames could be decoded from the uploaded recording.",
+                })
+            else:
+                early_flags.append(f"Candidate left camera frame / No face detected (0/{total_frames} frames)")
+                proctoring_evidence.append({
+                    "code": "no_face_detected",
+                    "severity": "critical",
+                    "frames_observed": total_frames,
+                    "total_frames": total_frames,
+                    "verified_reason": f"No face was detected across all {total_frames} analyzed frames.",
+                })
         else:
             early_flags.append("Browser camera stream active")
         if phone_detected:
-            early_flags.append("Mobile phone / secondary device detected on screen")
+            sig_lbl = phone_signatures[0] if phone_signatures else "device_contour"
+            early_flags.append(f"Mobile phone / secondary device detected on screen ({sig_lbl} in {phone_detected_frames}/{max(total_frames, 1)} frames)")
+            proctoring_evidence.append({
+                "code": "phone_detected",
+                "severity": "critical",
+                "frames_observed": phone_detected_frames,
+                "total_frames": total_frames,
+                "verified_reason": f"Rectangular mobile device ({sig_lbl}) detected outside face box in {phone_detected_frames}/{max(total_frames, 1)} frames.",
+            })
         if multi_face_detected:
-            early_flags.append("Multiple faces detected (possible assistance)")
-        early_flagged = is_recorded_file or is_frame_list or phone_detected or multi_face_detected
+            early_flags.append(f"Multiple faces detected ({multi_face_frames}/{max(total_frames, 1)} frames; possible assistance)")
+            proctoring_evidence.append({
+                "code": "multi_face_detected",
+                "severity": "critical",
+                "frames_observed": multi_face_frames,
+                "total_frames": total_frames,
+                "verified_reason": f"2+ distinct faces detected in {multi_face_frames}/{max(total_frames, 1)} frames.",
+            })
+        early_flagged = (is_recorded_file or is_frame_list) and total_frames > 0 or phone_detected or multi_face_detected
+        early_status = "FLAGGED" if early_flagged else ("REVIEW_RECOMMENDED" if (is_recorded_file or is_frame_list) and total_frames == 0 else "VERIFIED")
         return {
             "eye_contact_score": 83.5 if not (is_recorded_file or is_frame_list) else 0.0,
             "head_posture_score": 86.0 if not (is_recorded_file or is_frame_list) else 0.0,
             "confidence_score": 84.25 if not (is_recorded_file or is_frame_list) else 0.0,
             "face_presence_pct": 0.0,
             "multi_face_detected": multi_face_detected,
+            "multi_face_frames": multi_face_frames,
             "phone_detected": phone_detected,
             "phone_detected_frames": phone_detected_frames,
             "downward_gaze_pct": 0.0,
-            "integrity_status": "FLAGGED" if early_flagged else "VERIFIED",
+            "extreme_sideways_pct": 0.0,
+            "integrity_status": early_status,
             "proctoring_flags": early_flags,
+            "proctoring_evidence": proctoring_evidence,
             "analysis_source": analysis_source,
             "total_frames_analyzed": total_frames,
             "note": "Visual confidence evaluated (browser camera active)" if not (is_recorded_file or is_frame_list) else "No face detected in uploaded video",
         }
 
     eye_contact_ratio = round((eye_contact_frames / total_frames) * 100, 1)
-    total_posture = max(forward_count + left_count + right_count, 1)
-    posture_ratio = round((forward_count / total_posture) * 100, 1)
+    total_posture = max(forward_count + natural_sideways_count + extreme_sideways_count, 1)
+    # Natural sideways thinking glances receive 85% posture credit instead of being treated as cheating
+    posture_ratio = round(((forward_count + 0.85 * natural_sideways_count) / total_posture) * 100, 1)
     face_presence_pct = round((single_face_frames / total_frames) * 100, 1)
+    any_face_pct = round((any_face_frames / total_frames) * 100, 1)
     downward_gaze_pct = round((downward_gaze_frames / total_frames) * 100, 1)
-    confidence_score = round((0.7 * eye_contact_ratio) + (0.3 * posture_ratio), 1)
+    extreme_sideways_pct = round((extreme_sideways_frames / max(any_face_frames, 1)) * 100, 1)
+
+    # Calibrated visual confidence: blends eye engagement, steady posture, and consistent camera presence
+    confidence_score = round(
+        min(100.0, (0.45 * eye_contact_ratio) + (0.35 * posture_ratio) + (0.20 * any_face_pct)),
+        1,
+    )
 
     proctoring_flags = []
+    proctoring_evidence = []
     if multi_face_detected:
-        proctoring_flags.append("Multiple faces detected (possible assistance)")
+        msg = f"Multiple faces detected ({multi_face_frames}/{total_frames} frames; possible assistance)"
+        proctoring_flags.append(msg)
+        proctoring_evidence.append({
+            "code": "multi_face_detected",
+            "severity": "critical",
+            "frames_observed": multi_face_frames,
+            "total_frames": total_frames,
+            "verified_reason": f"2+ distinct non-overlapping faces observed in {multi_face_frames} of {total_frames} frames.",
+        })
     if phone_detected:
-        proctoring_flags.append("Mobile phone / secondary device detected on screen")
-    if face_presence_pct < 60.0:
-        proctoring_flags.append("Candidate left camera frame frequently")
-    if downward_gaze_pct >= 45.0:
-        proctoring_flags.append("Frequent downward gaze (possible phone/notes usage)")
-    if eye_contact_ratio < 30.0:
-        proctoring_flags.append("Sustained off-screen gaze (possible second screen)")
+        sig_lbl = phone_signatures[0] if phone_signatures else "device_contour"
+        msg = f"Mobile phone / secondary device detected on screen ({sig_lbl} in {phone_detected_frames}/{total_frames} frames)"
+        proctoring_flags.append(msg)
+        proctoring_evidence.append({
+            "code": "phone_detected",
+            "severity": "critical",
+            "frames_observed": phone_detected_frames,
+            "total_frames": total_frames,
+            "verified_reason": f"Rectangular device ({sig_lbl}) detected outside face region in {phone_detected_frames} of {total_frames} frames.",
+        })
+    if any_face_pct < 60.0:
+        msg = f"Candidate left camera frame frequently (face present in {any_face_pct}% of {total_frames} frames)"
+        proctoring_flags.append(msg)
+        proctoring_evidence.append({
+            "code": "camera_absence",
+            "severity": "critical" if any_face_pct < 40.0 else "warning",
+            "frames_observed": total_frames - any_face_frames,
+            "total_frames": total_frames,
+            "verified_reason": f"No face detected in {total_frames - any_face_frames} of {total_frames} analyzed frames.",
+        })
+    if downward_gaze_pct >= 45.0 and total_frames >= 4:
+        msg = f"Frequent downward gaze ({downward_gaze_pct}% of {total_frames} frames; possible phone/notes usage)"
+        proctoring_flags.append(msg)
+        proctoring_evidence.append({
+            "code": "downward_gaze",
+            "severity": "warning",
+            "frames_observed": downward_gaze_frames,
+            "total_frames": total_frames,
+            "verified_reason": f"Eyes pitched strongly downward in {downward_gaze_frames} of {total_frames} frames ({downward_gaze_pct}%).",
+        })
+    # Natural sideways glances are ignored; only flag sustained extreme off-screen gaze across >=75% of face frames
+    if extreme_sideways_pct >= 75.0 and eye_contact_ratio < 20.0 and total_frames >= 6:
+        msg = f"Sustained extreme off-screen gaze ({extreme_sideways_pct}% of face frames; review recommended)"
+        proctoring_flags.append(msg)
+        proctoring_evidence.append({
+            "code": "extreme_offscreen_gaze",
+            "severity": "warning",
+            "frames_observed": extreme_sideways_frames,
+            "total_frames": total_frames,
+            "verified_reason": f"Head/gaze turned beyond natural reading range in {extreme_sideways_frames} of {any_face_frames} face frames.",
+        })
 
     if not proctoring_flags:
         proctoring_flags.append("Clean session")
         integrity_status = "VERIFIED"
-    elif multi_face_detected or phone_detected or face_presence_pct < 40.0:
+    elif multi_face_detected or phone_detected or any_face_pct < 40.0:
         integrity_status = "FLAGGED"
     else:
         integrity_status = "REVIEW_RECOMMENDED"
@@ -360,11 +510,14 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
         "confidence_score": confidence_score,
         "face_presence_pct": face_presence_pct,
         "multi_face_detected": multi_face_detected,
+        "multi_face_frames": multi_face_frames,
         "phone_detected": phone_detected,
         "phone_detected_frames": phone_detected_frames,
         "downward_gaze_pct": downward_gaze_pct,
+        "extreme_sideways_pct": extreme_sideways_pct,
         "integrity_status": integrity_status,
         "proctoring_flags": proctoring_flags,
+        "proctoring_evidence": proctoring_evidence,
         "analysis_source": analysis_source,
         "total_frames_analyzed": total_frames,
     }

@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_JOB_TEXT,
   DEFAULT_QUESTION,
-  SAMPLE_CANDIDATES,
   STAGE_COPY,
-  STAGE_LABELS,
   STAGE_PALETTES,
 } from './data/samples';
 import {
@@ -12,15 +9,20 @@ import {
   fetchAllInterviews,
   fetchCurrentUser,
   fetchPortalInterview,
+  saveInterviewDecision,
   scoreResumes,
   submitPortalInterview,
 } from './services/api';
+import type { PortalProctoringState } from './components/stages/StageInterview';
 import {
   AuthUser,
   CandidateRecord,
   InterviewAnalysisResponse,
+  ParseFailure,
+  PoolSummary,
   PortalInterviewData,
   RankedCandidate,
+  RecruiterDecisionState,
   StageIndex,
   StoredInterviewSummary,
 } from './types/hiring';
@@ -43,21 +45,39 @@ const STAGE_BACKGROUNDS = [
   'linear-gradient(#120d1f 0,#3a1d34 40%,#8a4a4a 62%,#150c14 63%)',
 ] as const;
 
+const DEFAULT_COMPONENT_WEIGHTS: [number, number, number, number] = [0.55, 0.2, 0.15, 0.1];
+
+const RECRUITER_STEPS: readonly { stage: StageIndex; label: string }[] = [
+  { stage: 0, label: '01 · Intake' },
+  { stage: 1, label: '02 · Convergence' },
+  { stage: 3, label: '03 · Verdict' },
+];
+
 export const App: React.FC = () => {
   const [stage, setStage] = useState<StageIndex>(0);
-  const [candidates, setCandidates] = useState<CandidateRecord[]>(SAMPLE_CANDIDATES);
+  const [candidates, setCandidates] = useState<CandidateRecord[]>([]);
   const [isLivePool, setIsLivePool] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [weights, setWeights] = useState<[number, number, number]>([1, 1, 0.6]);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [multiSelectedIndices, setMultiSelectedIndices] = useState<number[]>([]);
+  const [weights, setWeights] = useState<[number, number, number, number]>(
+    DEFAULT_COMPONENT_WEIGHTS
+  );
+  const [weightsOpen, setWeightsOpen] = useState(false);
   const [threshold, setThreshold] = useState(78);
   const [compareTop2, setCompareTop2] = useState(false);
+  const [blindMode, setBlindMode] = useState(false);
+  const [candidateActions, setCandidateActions] = useState<
+    Record<string, RecruiterDecisionState>
+  >({});
 
   const [files, setFiles] = useState<File[]>([]);
-  const [jobText, setJobText] = useState(DEFAULT_JOB_TEXT);
+  const [jobText, setJobText] = useState('');
   const [question, setQuestion] = useState(DEFAULT_QUESTION);
 
   const [scoringLoading, setScoringLoading] = useState(false);
   const [scoringError, setScoringError] = useState<string | null>(null);
+  const [poolSummary, setPoolSummary] = useState<PoolSummary | null>(null);
+  const [parseFailures, setParseFailures] = useState<ParseFailure[]>([]);
   const [interviewSubmitting, setInterviewSubmitting] = useState(false);
   const [interviewError, setInterviewError] = useState<string | null>(null);
   const [verdict, setVerdict] = useState<InterviewAnalysisResponse | null>(null);
@@ -66,10 +86,15 @@ export const App: React.FC = () => {
   const [authOpen, setAuthOpen] = useState(false);
   const [dossierOpen, setDossierOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteIndices, setInviteIndices] = useState<number[] | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [storedInterviews, setStoredInterviews] = useState<StoredInterviewSummary[]>([]);
+  const [selectedInterviewToken, setSelectedInterviewToken] = useState<string | null>(null);
+  const [interviewsRefreshing, setInterviewsRefreshing] = useState(false);
 
+  const [isPortalMode, setIsPortalMode] = useState(false);
   const [portalData, setPortalData] = useState<PortalInterviewData | null>(null);
+  const [portalError, setPortalError] = useState<string | null>(null);
   const [portalQIdx, setPortalQIdx] = useState(0);
   const [portalTranscripts, setPortalTranscripts] = useState<string[]>([]);
   const [portalRecordings, setPortalRecordings] = useState<(Blob | null)[]>([]);
@@ -77,25 +102,40 @@ export const App: React.FC = () => {
 
   const [recording, setRecording] = useState(false);
   const micLevelRef = useRef<number>(0);
+  const stage0NodeRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const stage1NodeRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
   // Keep CSS accent variable synced with active stage palette
   useEffect(() => {
     document.documentElement.style.setProperty('--acc', STAGE_PALETTES[stage][0]);
   }, [stage]);
 
+  const refreshStoredInterviews = useCallback(async () => {
+    setInterviewsRefreshing(true);
+    try {
+      const list = await fetchAllInterviews();
+      setStoredInterviews(list);
+    } catch {
+      // keep existing list if fetch fails
+    } finally {
+      setInterviewsRefreshing(false);
+    }
+  }, []);
+
   // Boot auth gate or candidate portal token
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tok = params.get('interview');
     if (tok) {
+      setIsPortalMode(true);
+      setStage(2);
       fetchPortalInterview(tok)
         .then((data) => {
           setPortalData(data);
-          setStage(2);
+          setPortalError(null);
         })
         .catch((err) => {
-          setInterviewError(err instanceof Error ? err.message : String(err));
-          setStage(2);
+          setPortalError(err instanceof Error ? err.message : String(err));
         });
       return;
     }
@@ -109,6 +149,7 @@ export const App: React.FC = () => {
       .then((user) => {
         if (user) {
           setAuthUser(user);
+          void refreshStoredInterviews();
         } else {
           localStorage.removeItem('hv_auth_token');
           setAuthOpen(true);
@@ -118,37 +159,110 @@ export const App: React.FC = () => {
         localStorage.removeItem('hv_auth_token');
         setAuthOpen(true);
       });
-  }, []);
+  }, [refreshStoredInterviews]);
 
-  // Keyboard stage navigation
+  // Refresh stored interviews when opening Verdict; auto-poll while any interview is processing/in-progress
+  useEffect(() => {
+    if (stage !== 3 || isPortalMode) return;
+    void refreshStoredInterviews();
+  }, [stage, isPortalMode, refreshStoredInterviews]);
+
+  useEffect(() => {
+    if (stage !== 3 || isPortalMode) return;
+    const hasActive = storedInterviews.some(
+      (iv) => iv.status === 'processing' || iv.status === 'in_progress'
+    );
+    if (!hasActive) return;
+    const timer = window.setInterval(() => {
+      void refreshStoredInterviews();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [stage, isPortalMode, storedInterviews, refreshStoredInterviews]);
+
+  // Keyboard stage navigation (3 recruiter stages: 0 -> 1 -> 3)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || portalData) return;
-      if (e.key === 'ArrowRight') setStage((prev) => Math.min(3, prev + 1) as StageIndex);
-      if (e.key === 'ArrowLeft') setStage((prev) => Math.max(0, prev - 1) as StageIndex);
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.closest('.conv-nodes-layer, [role="tablist"]') ||
+        isPortalMode
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        setStage((prev) => (prev === 0 && candidates.length > 0 ? 1 : prev === 1 ? 3 : prev));
+      }
+      if (e.key === 'ArrowLeft') {
+        setStage((prev) => (prev === 3 ? (candidates.length > 0 ? 1 : 0) : prev === 1 ? 0 : prev));
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [portalData]);
+  }, [isPortalMode, candidates.length]);
+
+  const weightsAreDefault =
+    Math.abs(weights[0] - DEFAULT_COMPONENT_WEIGHTS[0]) < 1e-4 &&
+    Math.abs(weights[1] - DEFAULT_COMPONENT_WEIGHTS[1]) < 1e-4 &&
+    Math.abs(weights[2] - DEFAULT_COMPONENT_WEIGHTS[2]) < 1e-4 &&
+    Math.abs(weights[3] - DEFAULT_COMPONENT_WEIGHTS[3]) < 1e-4;
 
   const ranked = useMemo<RankedCandidate[]>(() => {
-    const totalW = weights[0] + weights[1] + weights[2];
+    const totalW = weights[0] + weights[1] + weights[2] + weights[3] || 1;
     return candidates
-      .map((candidate, index) => ({
-        candidate,
-        index,
-        matchScore:
-          (candidate.scores[0] * weights[0] +
-            candidate.scores[1] * weights[1] +
-            candidate.scores[2] * weights[2]) /
-          totalW,
-      }))
-      .sort((a, b) => b.matchScore - a.matchScore);
-  }, [candidates, weights]);
+      .map((candidate, index) => {
+        const raw = candidate.raw || {};
+        const dec = (raw.decision as Record<string, unknown> | undefined) || {};
+        const sb = (dec.score_breakdown as Record<string, unknown> | undefined) || {};
+        const sc = (dec.score_components as Record<string, unknown> | undefined) || {};
 
-  const activeRank = ranked.find((r) => r.index === selectedIndex) || ranked[0];
-  const activeCandidate = activeRank?.candidate || candidates[0];
+        const baseFit =
+          candidate.fitScore != null
+            ? candidate.fitScore
+            : candidate.finalScore != null
+              ? candidate.finalScore <= 1
+                ? candidate.finalScore * 100
+                : candidate.finalScore
+              : candidate.scores[0];
+
+        if (weightsAreDefault) {
+          return { candidate, index, matchScore: baseFit };
+        }
+
+        const cov = Number(sb.coverage ?? sc.coverage ?? raw.skill_coverage ?? candidate.scores[1] / 100) * 100;
+        const depth = Number(sb.depth_quality ?? sc.depth_quality ?? raw.semantic_score ?? candidate.scores[0] / 100) * 100;
+        const level = Number(sb.level_fit ?? sc.level_fit ?? raw.rule_score ?? candidate.scores[2] / 100) * 100;
+        const expSig = Number(sb.legacy_signal ?? sc.legacy_signal ?? baseFit / 100) * 100;
+
+        const matchScore =
+          (cov * weights[0] + depth * weights[1] + level * weights[2] + expSig * weights[3]) /
+          totalW;
+
+        return { candidate, index, matchScore };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore);
+  }, [candidates, weights, weightsAreDefault]);
+
+  const activeRank =
+    (selectedIndex !== null ? ranked.find((r) => r.index === selectedIndex) : undefined) ||
+    ranked[0];
+  const activeCandidate: CandidateRecord = activeRank?.candidate ||
+    candidates[0] || {
+    candidate_id: 'portal_candidate',
+    name: portalData?.candidate_name || 'Candidate',
+    scores: [0, 0, 0],
+    interviewScore: 0,
+    visualScore: 0,
+    x: 0.5,
+    z: 0.5,
+    experienceYears: 0,
+    provenSkills: [],
+    missingSkills: [],
+    quote: '',
+  };
 
   const activeQuestion = useMemo(() => {
     if (portalData && portalData.questions[portalQIdx]) {
@@ -158,44 +272,154 @@ export const App: React.FC = () => {
     return question;
   }, [portalData, portalQIdx, question]);
 
+  const verdictRanked = useMemo<RankedCandidate[]>(() => {
+    return ranked.map((r) => {
+      const iv = storedInterviews.find(
+        (item) =>
+          item.status === 'completed' &&
+          item.final_verdict?.signal_breakdown &&
+          (item.candidate_id === r.candidate.candidate_id ||
+            item.candidate_name === r.candidate.name)
+      );
+      if (!iv?.final_verdict?.signal_breakdown) return r;
+      const sb = iv.final_verdict.signal_breakdown;
+      return {
+        ...r,
+        candidate: {
+          ...r.candidate,
+          interviewScore: sb.spoken_answer_score_pct ?? r.candidate.interviewScore,
+          visualScore: sb.visual_confidence_score_pct ?? r.candidate.visualScore,
+        },
+      };
+    });
+  }, [ranked, storedInterviews]);
+
   const canvasState = useMemo<CanvasRenderState>(
     () => ({
       stage,
       selectedIndex,
-      ranked,
+      ranked: stage === 3 ? verdictRanked : ranked,
       threshold,
       compareTop2,
+      blindMode,
+      multiSelectedIndices,
       fileNames: files.map((f) => f.name),
+      hasUploadedFiles: files.length > 0,
+      scoringLoading,
       recording,
       micLevelRef,
     }),
-    [stage, selectedIndex, ranked, threshold, compareTop2, files, recording]
+    [
+      stage,
+      selectedIndex,
+      ranked,
+      verdictRanked,
+      threshold,
+      compareTop2,
+      blindMode,
+      multiSelectedIndices,
+      files,
+      scoringLoading,
+      recording,
+    ]
   );
 
-  const handleSelectCandidate = useCallback((idx: number) => {
-    setSelectedIndex(idx);
+  const handleToggleMultiSelect = useCallback((idx: number) => {
+    setMultiSelectedIndices((prev) =>
+      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+    );
   }, []);
 
-  const handleWeightChange = useCallback((slot: 0 | 1 | 2, val: number) => {
+  const handleSelectCandidate = useCallback(
+    (idx: number | null, shiftKey = false) => {
+      if (idx !== null && shiftKey) {
+        handleToggleMultiSelect(idx);
+        return;
+      }
+      setSelectedIndex(idx);
+    },
+    [handleToggleMultiSelect]
+  );
+
+  const handleWeightChange = useCallback((slot: 0 | 1 | 2 | 3, val: number) => {
     setWeights((prev) => {
-      const next: [number, number, number] = [...prev] as [number, number, number];
+      const next: [number, number, number, number] = [...prev] as [
+        number,
+        number,
+        number,
+        number,
+      ];
       next[slot] = val;
       return next;
     });
   }, []);
 
-  const handleScoreResumes = async () => {
+  const handleResetWeights = useCallback(() => {
+    setWeights(DEFAULT_COMPONENT_WEIGHTS);
+  }, []);
+
+  const handleFilesChange = useCallback((nextFiles: File[]) => {
+    setFiles(nextFiles);
     setScoringError(null);
+    setParseFailures([]);
+  }, []);
+
+  const handleJobTextChange = useCallback((nextText: string) => {
+    setJobText(nextText);
+    if (scoringError) setScoringError(null);
+  }, [scoringError]);
+
+  const handleSaveDecision = useCallback(
+    (candidateId: string, decision: RecruiterDecisionState) => {
+      setCandidateActions((prev) => ({ ...prev, [candidateId]: decision }));
+    },
+    []
+  );
+
+  const handleBatchDecision = useCallback(
+    (indices: number[], action: 'shortlist' | 'reject') => {
+      setCandidateActions((prev) => {
+        const next = { ...prev };
+        indices.forEach((idx) => {
+          const cand = candidates[idx];
+          if (cand) {
+            next[cand.candidate_id] = {
+              action,
+              reason_tag: `batch_${action}`,
+              notes: prev[cand.candidate_id]?.notes || '',
+            };
+          }
+        });
+        return next;
+      });
+    },
+    [candidates]
+  );
+
+  const handleScoreResumes = async () => {
+    if (scoringLoading) return;
+    setScoringError(null);
+    setParseFailures([]);
+
     if (!files.length) {
-      setStage(1);
+      setScoringError('Please upload at least one PDF, DOCX, or TXT resume.');
       return;
     }
+    if (!jobText.trim()) {
+      setScoringError('Please enter a job description before scoring.');
+      return;
+    }
+
     setScoringLoading(true);
     try {
       const res = await scoreResumes(files, jobText);
       setCandidates(res.candidates);
-      setSelectedIndex(0);
+      setSelectedIndex(null);
+      setMultiSelectedIndices([]);
+      setCandidateActions({});
       setIsLivePool(true);
+      setPoolSummary(res.pool || null);
+      setParseFailures(res.parseFailures || []);
       setVerdict(null);
       if (res.question) setQuestion(res.question);
       setStage(1);
@@ -248,7 +472,8 @@ export const App: React.FC = () => {
   const handlePortalNext = async (
     transcript: string,
     blob: Blob | null,
-    isWritten: boolean
+    isWritten: boolean,
+    proctoring: PortalProctoringState
   ) => {
     if (!portalData) return;
     const nextTranscripts = [...portalTranscripts, transcript];
@@ -267,7 +492,11 @@ export const App: React.FC = () => {
       await submitPortalInterview(portalData.token, {
         transcripts: nextTranscripts,
         isWritten,
-        proctoringEvents: { mic_verified: !isWritten, tab_switches: 0, camera_drops: 0 },
+        proctoringEvents: {
+          mic_verified: proctoring.mic_verified,
+          tab_switches: proctoring.tab_switches,
+          camera_drops: proctoring.camera_drops,
+        },
         recordings: nextRecordings,
       });
       setPortalCompleted(true);
@@ -278,18 +507,46 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleSaveFinalInterviewDecision = useCallback(
+    async (token: string, decision: string, notes: string) => {
+      await saveInterviewDecision(token, decision, notes);
+      await refreshStoredInterviews();
+    },
+    [refreshStoredInterviews]
+  );
+
   const openReviews = async () => {
     setReviewOpen(true);
-    try {
-      setStoredInterviews(await fetchAllInterviews());
-    } catch {
-      // keep existing list if fetch fails
-    }
+    await refreshStoredInterviews();
   };
 
+  const activeInterview =
+    storedInterviews.find((iv) => iv.token === selectedInterviewToken) ||
+    storedInterviews[0] ||
+    null;
+
+  const dossierCandidate: CandidateRecord = activeInterview
+    ? {
+        ...activeCandidate,
+        candidate_id: activeInterview.candidate_id || activeCandidate.candidate_id,
+        name: activeInterview.candidate_name || activeCandidate.name,
+        quote:
+          activeInterview.final_verdict?.recommendation ||
+          activeCandidate.quote,
+      }
+    : activeCandidate;
+
+  const dossierVerdict: InterviewAnalysisResponse | null =
+    activeInterview?.status === 'completed' && activeInterview.final_verdict
+      ? {
+          cv_analysis: activeInterview.cv_metrics,
+          multifactor_verdict: activeInterview.final_verdict,
+        }
+      : verdict;
+
   const finalScore =
-    verdict?.multifactor_verdict?.final_hiring_score != null
-      ? Math.round(verdict.multifactor_verdict.final_hiring_score)
+    dossierVerdict?.multifactor_verdict?.final_hiring_score != null
+      ? Math.round(dossierVerdict.multifactor_verdict.final_hiring_score)
       : Math.round(
           0.45 * (activeRank?.matchScore || 85) +
             0.35 * activeCandidate.interviewScore +
@@ -306,71 +563,115 @@ export const App: React.FC = () => {
         />
       ))}
 
-      <NocturneCanvas state={canvasState} onSelectCandidate={handleSelectCandidate} />
+      <NocturneCanvas
+        state={canvasState}
+        onSelectCandidate={handleSelectCandidate}
+        stage0NodeRefs={stage0NodeRefs}
+        stage1NodeRefs={stage1NodeRefs}
+      />
 
-      <header>
-        <div className="brand-wrap">
-          <div className="brand">Talent-Lens</div>
-          <span className="pool-pill">
-            {portalData
-              ? `Candidate Portal · ${portalData.role_title}`
-              : isLivePool
-                ? `Live Pool · ${candidates.length} Ranked`
-                : 'Sample Pool'}
-          </span>
-        </div>
-
-        {!portalData && (
-          <nav aria-label="Hiring stages">
-            {STAGE_LABELS.map((label, idx) => (
-              <button
-                type="button"
-                key={label}
-                aria-current={stage === idx ? 'true' : undefined}
-                onClick={() => setStage(idx as StageIndex)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
-
-        <div className="user-bar">
-          {!portalData && (
-            <button
-              type="button"
-              className="btn pill"
-              style={{ padding: '7px 14px', fontSize: 12.5 }}
-              onClick={openReviews}
-            >
-              Reviews
-            </button>
-          )}
-          {authUser && !portalData && (
-            <div className="user-chip">
-              <span>
-                {authUser.name}
-                {authUser.company ? ` · ${authUser.company}` : ''}
+      {stage !== 2 && (
+        <header>
+          <div className="brand-wrap">
+            <div className="brand">HireVision</div>
+            {(isPortalMode ||
+              isLivePool ||
+              (storedInterviews.length > 0 && stage === 3) ||
+              files.length > 0) && (
+              <span className="pool-pill">
+                {isPortalMode
+                  ? `Candidate Portal · ${portalData?.role_title || 'Async Interview'}`
+                  : isLivePool
+                    ? `Live pool · ${candidates.length} ranked`
+                    : storedInterviews.length > 0 && stage === 3
+                      ? `Live pool · ${storedInterviews.length} tracked`
+                      : `${files.length} ${files.length === 1 ? 'resume' : 'resumes'} queued`}
               </span>
+            )}
+          </div>
+
+          {!isPortalMode && (
+            <nav aria-label="Hiring stages">
+              {RECRUITER_STEPS.map((step) => {
+                const isDisabled = step.stage === 1 && candidates.length === 0;
+                return (
+                  <button
+                    type="button"
+                    key={step.label}
+                    disabled={isDisabled}
+                    title={isDisabled ? 'Analyze resumes first' : undefined}
+                    aria-current={stage === step.stage ? 'true' : undefined}
+                    onClick={() => setStage(step.stage)}
+                  >
+                    {step.label}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          <div className="user-bar">
+            {!isPortalMode && candidates.length > 0 && stage === 1 && (
               <button
                 type="button"
-                onClick={() => {
-                  localStorage.removeItem('hv_auth_token');
-                  setAuthUser(null);
-                  setAuthOpen(true);
-                }}
+                className={`btn pill ${blindMode ? 'on-pill' : ''}`}
+                style={{ padding: '7px 14px', fontSize: 12.5 }}
+                aria-pressed={blindMode}
+                title="Mask candidate names, emails, and filenames"
+                onClick={() => setBlindMode((v) => !v)}
               >
-                Sign out
+                {blindMode ? 'Blind mode: On' : 'Blind mode'}
               </button>
-            </div>
-          )}
-        </div>
-      </header>
+            )}
+            {!isPortalMode && candidates.length > 0 && stage === 1 && (
+              <button
+                type="button"
+                className={`btn pill ${weightsOpen ? 'on-pill' : ''}`}
+                style={{ padding: '7px 14px', fontSize: 12.5 }}
+                aria-expanded={weightsOpen}
+                onClick={() => setWeightsOpen((v) => !v)}
+              >
+                Adjust weights
+              </button>
+            )}
+            {!isPortalMode && (
+              <button
+                type="button"
+                className="btn pill"
+                style={{ padding: '7px 14px', fontSize: 12.5 }}
+                onClick={openReviews}
+              >
+                Reviews{storedInterviews.length > 0 ? ` ${storedInterviews.length}` : ''}
+              </button>
+            )}
+            {authUser && !isPortalMode && (
+              <div className="user-chip">
+                <span>
+                  {authUser.name}
+                  {authUser.company ? ` · ${authUser.company}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem('hv_auth_token');
+                    setAuthUser(null);
+                    setAuthOpen(true);
+                  }}
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+      )}
 
-      <div className="hero">
-        <h1>{STAGE_COPY[stage][0]}</h1>
-        <p>{STAGE_COPY[stage][1]}</p>
-      </div>
+      {stage !== 2 && stage !== 3 && (
+        <div className="hero">
+          <h1>{STAGE_COPY[stage][0]}</h1>
+          <p>{STAGE_COPY[stage][1]}</p>
+        </div>
+      )}
 
       {stage === 0 && (
         <StageIntake
@@ -378,8 +679,10 @@ export const App: React.FC = () => {
           jobText={jobText}
           loading={scoringLoading}
           error={scoringError}
-          onFilesChange={setFiles}
-          onJobTextChange={setJobText}
+          parseFailures={parseFailures}
+          nodeRefs={stage0NodeRefs}
+          onFilesChange={handleFilesChange}
+          onJobTextChange={handleJobTextChange}
           onScoreResumes={handleScoreResumes}
         />
       )}
@@ -388,14 +691,30 @@ export const App: React.FC = () => {
         <StageConvergence
           ranked={ranked}
           selectedIndex={selectedIndex}
+          multiSelectedIndices={multiSelectedIndices}
           weights={weights}
+          weightsAreDefault={weightsAreDefault}
+          weightsOpen={weightsOpen}
           compareTop2={compareTop2}
+          blindMode={blindMode}
+          poolSummary={poolSummary}
+          parseFailures={parseFailures}
+          candidateActions={candidateActions}
+          nodeRefs={stage1NodeRefs}
           onSelectCandidate={handleSelectCandidate}
+          onToggleMultiSelect={handleToggleMultiSelect}
           onWeightChange={handleWeightChange}
+          onResetWeights={handleResetWeights}
+          onCloseWeights={() => setWeightsOpen(false)}
           onToggleCompare={() => setCompareTop2((v) => !v)}
-          onOpenInvite={() => setInviteOpen(true)}
+          onSaveDecision={handleSaveDecision}
+          onBatchDecision={handleBatchDecision}
+          onOpenInvite={(targetIndices) => {
+            setInviteIndices(targetIndices && targetIndices.length ? targetIndices : null);
+            setInviteOpen(true);
+          }}
           onBack={() => setStage(0)}
-          onNext={() => setStage(2)}
+          onNext={() => setStage(3)}
         />
       )}
 
@@ -404,6 +723,7 @@ export const App: React.FC = () => {
           candidate={activeCandidate}
           question={activeQuestion}
           portalData={portalData}
+          portalError={portalError}
           portalQIdx={portalQIdx}
           portalCompleted={portalCompleted}
           submitting={interviewSubmitting}
@@ -422,42 +742,74 @@ export const App: React.FC = () => {
           candidate={activeCandidate}
           ranked={ranked}
           verdict={verdict}
+          storedInterviews={storedInterviews}
+          selectedInterviewToken={selectedInterviewToken}
+          refreshing={interviewsRefreshing}
           threshold={threshold}
           onThresholdChange={setThreshold}
-          onBackToDial={() => setStage(1)}
+          onSelectInterview={setSelectedInterviewToken}
+          onRefreshInterviews={refreshStoredInterviews}
+          onSaveFinalDecision={handleSaveFinalInterviewDecision}
+          onBackToConvergence={() => setStage(candidates.length > 0 ? 1 : 0)}
           onOpenDossier={() => setDossierOpen(true)}
         />
       )}
 
       <AuthModal
-        open={authOpen && !portalData}
+        open={authOpen && !isPortalMode}
         onAuthenticated={(token, user) => {
           localStorage.setItem('hv_auth_token', token);
           setAuthUser(user);
           setAuthOpen(false);
+          void refreshStoredInterviews();
         }}
       />
 
       <DossierModal
         open={dossierOpen}
-        candidate={activeCandidate}
+        candidate={dossierCandidate}
         finalScore={finalScore}
-        verdict={verdict}
+        verdict={dossierVerdict}
         threshold={threshold}
+        activeInterview={activeInterview}
+        onSaveFinalDecision={handleSaveFinalInterviewDecision}
+        onStartOver={() => {
+          setDossierOpen(false);
+          setStage(0);
+        }}
         onClose={() => setDossierOpen(false)}
       />
 
       <InviteModal
         open={inviteOpen}
-        candidate={activeCandidate}
+        candidates={
+          inviteIndices?.length
+            ? inviteIndices.map((idx) => candidates[idx]).filter(Boolean)
+            : [activeCandidate]
+        }
+        blindMode={blindMode}
         jobText={jobText}
         matchScore={activeRank?.matchScore || 85}
-        onClose={() => setInviteOpen(false)}
+        onClose={() => {
+          setInviteOpen(false);
+          setInviteIndices(null);
+        }}
+        onInviteCreated={() => {
+          void refreshStoredInterviews();
+        }}
+        onGoToVerdict={() => setStage(3)}
       />
 
       <ReviewModal
         open={reviewOpen}
         interviews={storedInterviews}
+        threshold={threshold}
+        onSelectInterview={(tok) => {
+          setSelectedInterviewToken(tok);
+          setReviewOpen(false);
+          setStage(3);
+        }}
+        onSaveFinalDecision={handleSaveFinalInterviewDecision}
         onClose={() => setReviewOpen(false)}
         onRefresh={openReviews}
       />

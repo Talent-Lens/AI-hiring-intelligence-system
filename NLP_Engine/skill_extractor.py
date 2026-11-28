@@ -177,15 +177,37 @@ def _extract_skills_from_doc(doc, include_evidence: bool = False):
 
     return skill_evidence
 
+import threading as _threading
+
+_SKILL_LOCK = _threading.Lock()
+_EXTRACT_SKILLS_CACHE = {}
+
+
 def extract_skills(text: str, include_evidence: bool = False):
-    doc = nlp(text)
-    return _extract_skills_from_doc(doc, include_evidence)
+    if not text:
+        return {} if include_evidence else []
+    cache_key = (text, bool(include_evidence))
+    with _SKILL_LOCK:
+        cached = _EXTRACT_SKILLS_CACHE.get(cache_key)
+    if cached is not None:
+        return dict(cached) if include_evidence else list(cached)
+
+    with _SKILL_LOCK:
+        doc = nlp(text)
+    result = _extract_skills_from_doc(doc, include_evidence)
+
+    with _SKILL_LOCK:
+        if len(_EXTRACT_SKILLS_CACHE) >= 64:
+            _EXTRACT_SKILLS_CACHE.clear()
+        _EXTRACT_SKILLS_CACHE[cache_key] = dict(result) if include_evidence else list(result)
+    return result
 
 def batch_extract_skills(texts: list, include_evidence: bool = False):
     """
     HIGH SPEED: Extracts skills for multiple texts at once using nlp.pipe.
     """
-    docs = nlp.pipe(texts)
+    with _SKILL_LOCK:
+        docs = list(nlp.pipe(texts))
     return [_extract_skills_from_doc(doc, include_evidence) for doc in docs]
 
 def classify_skills_by_section(text: str, required_skills: set = None, semantic_matches: dict = None):
@@ -205,11 +227,14 @@ def classify_skills_by_section(text: str, required_skills: set = None, semantic_
     else:
         all_demo_text = "\n".join([sections[tag] for tag in demo_sections_present])
         
-    demo_evidence = extract_skills(all_demo_text, include_evidence=True)
-    
     mentioned_sections_present = [tag for tag in MENTIONED_TAGS if tag in sections and (tag != "UNKNOWN" or not all_demo_text == sections["UNKNOWN"])]
     all_mentioned_text = "\n".join([sections[tag] for tag in mentioned_sections_present])
-    mentioned_evidence = extract_skills(all_mentioned_text, include_evidence=True)
+
+    if all_demo_text and all_mentioned_text:
+        demo_evidence, mentioned_evidence = batch_extract_skills([all_demo_text, all_mentioned_text], include_evidence=True)
+    else:
+        demo_evidence = extract_skills(all_demo_text, include_evidence=True)
+        mentioned_evidence = extract_skills(all_mentioned_text, include_evidence=True)
     
     all_found_evidence = {**mentioned_evidence, **demo_evidence}
     target_skills = required_skills if required_skills else set(all_found_evidence.keys())

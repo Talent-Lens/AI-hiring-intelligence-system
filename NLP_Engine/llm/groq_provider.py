@@ -28,6 +28,10 @@ class GroqProvider(LLMProvider):
         self.timeout = config.get("timeout_seconds", 25.0)
         self.temperature = config.get("temperature", 0.0)
         self.max_output_tokens = config.get("max_output_tokens", 4096)
+        self._client = httpx.Client(
+            timeout=self.timeout,
+            limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
+        )
 
     def _strip_markdown_fences(self, text: str) -> str:
         text = text.strip()
@@ -73,8 +77,7 @@ class GroqProvider(LLMProvider):
 
         start_time = time.time()
         try:
-            with httpx.Client(timeout=self.timeout) as client:
-                response = client.post(url, json=payload, headers=headers)
+            response = self._client.post(url, json=payload, headers=headers)
         except (httpx.ConnectError, httpx.TimeoutException) as err:
             raise ProviderDown(f"Groq connection error: {str(err)}", provider=self.name)
 

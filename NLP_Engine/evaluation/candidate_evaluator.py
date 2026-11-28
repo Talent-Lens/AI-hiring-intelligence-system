@@ -17,6 +17,10 @@ from NLP_Engine.skill_extractor import extract_skills
 from NLP_Engine.experience_extractor import calculate_total_experience
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent.parent / "prompts" / "resume_assessment_v1.txt"
+try:
+    _CACHED_SYSTEM_PROMPT = PROMPT_PATH.read_text(encoding="utf-8") if PROMPT_PATH.exists() else "You are an expert, objective technical hiring evaluator."
+except Exception:
+    _CACHED_SYSTEM_PROMPT = "You are an expert, objective technical hiring evaluator."
 
 def extract_text_from_source(source: str) -> str:
     """Reads resume text whether source is a file path or raw text string."""
@@ -165,7 +169,110 @@ def evaluate_from_reply(
         "transferable": "not_evidenced"
     }
 
-    for eval_item in assessment.competency_evaluations:
+    def _recover_short_line(c_name_lower: str, quote_str: str) -> Optional[str]:
+        raw_low = quote_str.lower()
+        mentions_comp_or_alias = (
+            c_name_lower in raw_low
+            or ("git" in c_name_lower and any(g in raw_low for g in ("git", "github", "gitlab")))
+        )
+        is_short_or_placeholder = (
+            (len(quote_str.split()) < quote_verifier.min_words and mentions_comp_or_alias)
+            or "[URL_" in quote_str
+            or raw_low in resume_text.lower()
+        )
+        search_terms = [c_name_lower]
+        if is_short_or_placeholder:
+            search_terms.insert(0, raw_low)
+        if "git" in c_name_lower:
+            search_terms.extend(["git", "github", "gitlab"])
+
+        if is_short_or_placeholder:
+            for ln in resume_text.splitlines():
+                ln_s = ln.strip()
+                if not ln_s:
+                    continue
+                ln_low = ln_s.lower()
+                if any(re.search(r"(?<![a-z0-9_+#])" + re.escape(t) + r"(?![a-z0-9_+#])", ln_low) for t in search_terms if t):
+                    return ln_s
+
+        # Fuzzy token-overlap line recovery for slightly paraphrased/truncated quotes (avoids slow LLM round-trip)
+        quote_tokens = {w for w in re.findall(r"[a-z0-9+#.]{3,}", raw_low) if not w.startswith("url_")}
+        if len(quote_tokens) >= 3:
+            best_line = None
+            best_score = 0.0
+            for ln in resume_text.splitlines():
+                ln_s = ln.strip()
+                if len(ln_s) < 12:
+                    continue
+                ln_low = ln_s.lower()
+                ln_tokens = set(re.findall(r"[a-z0-9+#.]{3,}", ln_low))
+                if not ln_tokens:
+                    continue
+                overlap = len(quote_tokens & ln_tokens) / float(len(quote_tokens))
+                if overlap >= 0.65 and overlap > best_score:
+                    if any(re.search(r"(?<![a-z0-9_+#])" + re.escape(t) + r"(?![a-z0-9_+#])", ln_low) for t in search_terms if t):
+                        best_score = overlap
+                        best_line = ln_s
+            if best_line:
+                return best_line
+        return None
+
+    # Pre-verify quotes locally and fan out at most 2 high-importance LLM quote repairs concurrently
+    pre_status = {}
+    repair_targets = []
+    for idx_eval, eval_item in enumerate(assessment.competency_evaluations):
+        c_name = eval_item.name
+        c_name_lower = c_name.lower().strip()
+        raw_quote = (eval_item.evidence_quote or "").strip()
+        is_not_evidenced = (eval_item.match_level.lower() == "not_evidenced")
+        if is_not_evidenced or not raw_quote:
+            continue
+        verified, _score, span = quote_verifier.verify_quote(raw_quote, resume_text, pii_mapping)
+        if verified:
+            pre_status[idx_eval] = ("verified", span, raw_quote)
+            continue
+        recovered_line = _recover_short_line(c_name_lower, raw_quote)
+        if recovered_line and recovered_line.lower() in resume_text.lower():
+            idx_rec = resume_text.lower().find(recovered_line.lower())
+            pre_status[idx_eval] = ("repaired", (idx_rec, idx_rec + len(recovered_line)), recovered_line)
+            continue
+        if orchestrator and hasattr(orchestrator, "execute_structured") and redacted_resume:
+            meta_imp = str(comp_meta_map.get(c_name_lower, {}).get("importance", "standard")).lower()
+            imp_prio = 0 if meta_imp == "must" else (1 if meta_imp == "should" else 2)
+            repair_targets.append((imp_prio, idx_eval, c_name, raw_quote))
+
+    repair_targets.sort(key=lambda x: x[0])
+    repair_targets = [(idx_eval, c_name, raw_quote) for prio, idx_eval, c_name, raw_quote in repair_targets if prio <= 1][:2]
+
+    repaired_quotes_map = {}
+    if len(repair_targets) == 1:
+        idx_t, c_name_t, raw_q_t = repair_targets[0]
+        repaired_quotes_map[idx_t] = repair_unverified_quote(
+            orchestrator=orchestrator,
+            redacted_resume=redacted_resume,
+            competency_name=c_name_t,
+            failed_quote=raw_q_t,
+        )
+    elif len(repair_targets) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4, len(repair_targets))) as repair_pool:
+            future_map = {
+                repair_pool.submit(
+                    repair_unverified_quote,
+                    orchestrator=orchestrator,
+                    redacted_resume=redacted_resume,
+                    competency_name=c_name_t,
+                    failed_quote=raw_q_t,
+                ): idx_t
+                for idx_t, c_name_t, raw_q_t in repair_targets
+            }
+            for fut, idx_t in future_map.items():
+                try:
+                    repaired_quotes_map[idx_t] = fut.result()
+                except Exception:
+                    repaired_quotes_map[idx_t] = None
+
+    for idx_eval, eval_item in enumerate(assessment.competency_evaluations):
         c_name = eval_item.name
         c_name_lower = c_name.lower().strip()
         meta = comp_meta_map.get(c_name_lower, {})
@@ -186,23 +293,23 @@ def evaluate_from_reply(
             raw_quote = ""
         else:
             total_evidenced += 1
-            verified, score, span = quote_verifier.verify_quote(raw_quote, resume_text, pii_mapping)
-            if verified:
+            status_entry = pre_status.get(idx_eval)
+            if status_entry and status_entry[0] == "verified":
                 quote_verified = True
-                quote_span = span
+                quote_span = status_entry[1]
                 verification_src = verification_source_name
                 verified_count += 1
+            elif status_entry and status_entry[0] == "repaired":
+                recovered_line = status_entry[2]
+                quote_verified = True
+                quote_span = status_entry[1]
+                verification_src = verification_source_name
+                raw_quote = recovered_line
+                eval_item.evidence_quote = recovered_line
+                verified_count += 1
+                flags_dict.setdefault("repaired_quotes", []).append(c_name)
             else:
-                # Targeted repair if orchestrator provided
-                repaired_quote = None
-                if orchestrator and hasattr(orchestrator, "execute_structured") and redacted_resume:
-                    repaired_quote = repair_unverified_quote(
-                        orchestrator=orchestrator,
-                        redacted_resume=redacted_resume,
-                        competency_name=c_name,
-                        failed_quote=raw_quote
-                    )
-
+                repaired_quote = repaired_quotes_map.get(idx_eval)
                 if repaired_quote:
                     rep_ver, rep_sc, rep_sp = quote_verifier.verify_quote(repaired_quote, resume_text, pii_mapping)
                     if rep_ver:
@@ -215,54 +322,17 @@ def evaluate_from_reply(
                         flags_dict.setdefault("repaired_quotes", []).append(c_name)
 
                 if not quote_verified:
-                    # Retrieval-failure recovery ONLY when the quote itself is a real short mention
-                    # of the competency (e.g. "Git", "Skills: Git"), a PII-redacted URL placeholder
-                    # ("[URL_1]"), or a verbatim substring of resume_text (never invented prose).
-                    recovered_line = None
-                    raw_low = raw_quote.lower()
-                    mentions_comp_or_alias = (
-                        c_name_lower in raw_low
-                        or ("git" in c_name_lower and any(g in raw_low for g in ("git", "github", "gitlab")))
+                    curr_level = eval_item.match_level.lower()
+                    downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
+                    eval_item.match_level = downgraded_level
+                    eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
+                    flags_dict.setdefault("unverified_quote_downgrades", []).append(c_name)
+                    flags_dict.setdefault("unverified_quote_details", []).append(
+                        {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
                     )
-                    is_short_or_placeholder = (
-                        (len(raw_quote.split()) < quote_verifier.min_words and mentions_comp_or_alias)
-                        or "[URL_" in raw_quote
-                        or raw_low in resume_text.lower()
-                    )
-                    if is_short_or_placeholder:
-                        search_terms = [raw_quote.lower(), c_name_lower]
-                        if "git" in c_name_lower:
-                            search_terms.extend(["git", "github", "gitlab"])
-                        for ln in resume_text.splitlines():
-                            ln_s = ln.strip()
-                            if not ln_s:
-                                continue
-                            ln_low = ln_s.lower()
-                            if any(re.search(r"(?<![a-z0-9_+#])" + re.escape(t) + r"(?![a-z0-9_+#])", ln_low) for t in search_terms if t):
-                                recovered_line = ln_s
-                                break
-
-                    if recovered_line and recovered_line.lower() in resume_text.lower():
-                        idx_rec = resume_text.lower().find(recovered_line.lower())
-                        quote_verified = True
-                        quote_span = (idx_rec, idx_rec + len(recovered_line))
-                        verification_src = verification_source_name
-                        raw_quote = recovered_line
-                        eval_item.evidence_quote = recovered_line
-                        verified_count += 1
-                        flags_dict.setdefault("repaired_quotes", []).append(c_name)
-                    else:
-                        curr_level = eval_item.match_level.lower()
-                        downgraded_level = DOWNGRADE_LADDER.get(curr_level, "not_evidenced")
-                        eval_item.match_level = downgraded_level
-                        eval_item.depth = max(0, orig_depth - 1) if downgraded_level != "not_evidenced" else 0
-                        flags_dict.setdefault("unverified_quote_downgrades", []).append(c_name)
-                        flags_dict.setdefault("unverified_quote_details", []).append(
-                            {"competency": c_name, "original_quote": raw_quote, "downgraded_to": downgraded_level}
-                        )
-                        quote_verified = False
-                        quote_span = (-1, -1)
-                        verification_src = None
+                    quote_verified = False
+                    quote_span = (-1, -1)
+                    verification_src = None
 
         # 4. Chunk Semantic Similarity
         c_sim = chunk_matches.get(c_name, {}).get("similarity", 0.0)
@@ -407,13 +477,7 @@ def evaluate_candidate(
         flags["possible_prompt_injection"] = True
 
     # 3. Build Prompt Payload
-    system_prompt = "You are an expert, objective technical hiring evaluator."
-    if PROMPT_PATH.exists():
-        try:
-            with open(PROMPT_PATH, "r", encoding="utf-8") as f:
-                system_prompt = f.read()
-        except Exception:
-            pass
+    system_prompt = _CACHED_SYSTEM_PROMPT
 
     imp_rank = {"must": 0, "should": 1, "standard": 2, "nice": 3}
     top_competencies = sorted(
@@ -423,7 +487,7 @@ def evaluate_candidate(
             -float(c.get("weight", 1.0) or 1.0),
             str(c.get("name", "")).lower().strip(),
         )
-    )[:15]
+    )[:18]
 
     competencies_summary = json.dumps(
         [

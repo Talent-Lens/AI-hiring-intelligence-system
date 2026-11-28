@@ -1,5 +1,6 @@
 import os
 import re
+import threading
 import yaml
 import logging
 from sklearn.metrics.pairwise import cosine_similarity
@@ -44,16 +45,22 @@ model = get_model()
 # ----------------------------
 _job_embedding_cache = {}
 _resume_embedding_cache = {}
+_embedding_cache_lock = threading.Lock()
 
 def compute_semantic_score(job_text, resume_text):
-    if job_text not in _job_embedding_cache:
-        _job_embedding_cache[job_text] = model.encode(job_text, convert_to_tensor=False, show_progress_bar=False)
+    with _embedding_cache_lock:
+        job_embedding = _job_embedding_cache.get(job_text)
+    if job_embedding is None:
+        job_embedding = model.encode(job_text, convert_to_tensor=False, show_progress_bar=False)
+        with _embedding_cache_lock:
+            _job_embedding_cache[job_text] = job_embedding
 
-    if resume_text not in _resume_embedding_cache:
-        _resume_embedding_cache[resume_text] = model.encode(resume_text, convert_to_tensor=False, show_progress_bar=False)
-
-    job_embedding = _job_embedding_cache[job_text]
-    resume_embedding = _resume_embedding_cache[resume_text]
+    with _embedding_cache_lock:
+        resume_embedding = _resume_embedding_cache.get(resume_text)
+    if resume_embedding is None:
+        resume_embedding = model.encode(resume_text, convert_to_tensor=False, show_progress_bar=False)
+        with _embedding_cache_lock:
+            _resume_embedding_cache[resume_text] = resume_embedding
 
     similarity = cosine_similarity(
         [job_embedding],
@@ -114,7 +121,8 @@ def match_resume_to_job(
     job_data,
     resume_data,
     semantic_weight=0.4,
-    rule_weight=0.6
+    rule_weight=0.6,
+    fast_mode=False,
 ):
 
     job_text = job_data["text"]
@@ -187,9 +195,9 @@ def match_resume_to_job(
     matched_required = sorted(matched_required)
     missing_required = sorted(missing_required)
 
-    # Classified Skills & Evidence Mapping
+    # Classified Skills & Evidence Mapping (skip heavy sentence-level semantic evidence in fast_mode when LLM decision layer provides canonical evidence)
     categorized_skills = classify_skills_by_section(resume_text, required_skills, semantic_skill_matches)
-    semantic_evidence = extract_semantic_evidence(job_text, resume_text)
+    semantic_evidence = [] if fast_mode else extract_semantic_evidence(job_text, resume_text)
     skill_gap = {
         "matched_skills": matched_required,
         "missing_skills": missing_required,
@@ -286,15 +294,29 @@ def match_resume_to_job(
     elif len(job_data.get("skill_weights", {})) < 5:
         reliability_flag = "sparse_job_description_low_confidence"
 
-    # Filter soft skills from what is displayed to the user
+    # Filter soft skills and strictly exclude any evidenced/matched skills from missing lists
+    evidenced_norm = {
+        s.lower().strip()
+        for s in (
+            list(categorized_skills["Demonstrated"].keys())
+            + list(categorized_skills["Mentioned Only"].keys())
+            + list(matched_required)
+        )
+    }
+    evidenced_norm.update(normalize_skills(evidenced_norm))
+
     missing_required_display = [
         skill for skill in missing_required
-        if skill not in SOFT_SKILLS
+        if skill not in SOFT_SKILLS and skill.lower().strip() not in evidenced_norm
+    ]
+    missing_skills_clean = [
+        skill for skill in categorized_skills["Not Found"]
+        if skill not in SOFT_SKILLS and skill.lower().strip() not in evidenced_norm
     ]
 
     matched_required_display = matched_required
 
-    candidate_insights = generate_candidate_insights(
+    candidate_insights = {} if fast_mode else generate_candidate_insights(
         {
             "semantic_score": semantic_score,
             "total_experience": experience,
@@ -333,7 +355,7 @@ def match_resume_to_job(
         "match_category": category,
         "demonstrated_skills": categorized_skills["Demonstrated"],
         "mentioned_only_skills": categorized_skills["Mentioned Only"],
-        "missing_skills": categorized_skills["Not Found"],
+        "missing_skills": missing_skills_clean,
         "semantic_evidence": semantic_evidence,
         "candidate_insights": candidate_insights,
         "skill_evidence": {**categorized_skills["Demonstrated"], **categorized_skills["Mentioned Only"]},

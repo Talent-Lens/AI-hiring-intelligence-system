@@ -259,9 +259,13 @@ def verify_evidence_supports_competency(
     if c_lower in ALL_SIBLING_TECHS:
         return "unrelated", f"Competency '{comp_name}' is not referenced in the supporting quote."
 
-    # 6. Fallback token check for general stated competencies
+    # 6. Fallback token check for general stated competencies (including simple plural/singular stems)
     tokens = [t for t in re.split(r"[\s/,&()\-]+", c_lower) if len(t) >= 3]
-    if tokens and any(_term_in_text(tok, quote) for tok in tokens):
+    expanded_tokens = list(tokens)
+    for tok in tokens:
+        if tok.endswith("s") and len(tok) > 3:
+            expanded_tokens.append(tok[:-1])
+    if expanded_tokens and any(_term_in_text(tok, quote) for tok in expanded_tokens):
         return "direct", ""
     if match_level == "transferable":
         return "transferable", "related domain experience"
@@ -600,13 +604,23 @@ def build_canonical_competencies_from_evaluations(
     merged_competencies: List[Dict[str, Any]],
     candidate_evaluations: List[Any],
     resume_text: str = "",
+    legacy_demonstrated: Optional[Dict[str, str]] = None,
+    legacy_mentioned: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Builds deduplicated canonical competency records from LLM/verified evaluations + merged JD competencies."""
     eval_map: Dict[str, Any] = {}
+    tax_eval_map: Dict[str, Any] = {}
     for ev in candidate_evaluations or []:
         name = getattr(ev, "name", ev.get("name", "") if isinstance(ev, dict) else "")
         if name:
-            eval_map[name.lower().strip()] = ev
+            n_low = name.lower().strip()
+            eval_map[n_low] = ev
+            tax_eval_map[canonical_taxonomy_key(n_low)] = ev
+            for norm_k in normalize_skills([n_low]):
+                eval_map.setdefault(norm_k.lower().strip(), ev)
+
+    demo_norm = {k.lower().strip(): v for k, v in (legacy_demonstrated or {}).items()}
+    ment_norm = {k.lower().strip(): v for k, v in (legacy_mentioned or {}).items()}
 
     canonical_list: List[Dict[str, Any]] = []
 
@@ -616,7 +630,13 @@ def build_canonical_competencies_from_evaluations(
             continue
         c_lower = c_name.lower()
 
-        ev = eval_map.get(c_lower)
+        ev = eval_map.get(c_lower) or tax_eval_map.get(canonical_taxonomy_key(c_lower))
+        if ev is None:
+            for norm_k in normalize_skills([c_lower]):
+                if norm_k.lower().strip() in eval_map:
+                    ev = eval_map[norm_k.lower().strip()]
+                    break
+
         if ev is not None:
             ml = getattr(ev, "match_level", ev.get("match_level", "not_evidenced") if isinstance(ev, dict) else "not_evidenced")
             depth = int(getattr(ev, "depth", ev.get("depth", 0) if isinstance(ev, dict) else 0))
@@ -626,7 +646,24 @@ def build_canonical_competencies_from_evaluations(
             v_src = getattr(ev, "verification_source", ev.get("verification_source", None) if isinstance(ev, dict) else None)
             m_claimed = getattr(ev, "model_claimed_level", ev.get("model_claimed_level", None) if isinstance(ev, dict) else None)
         else:
+            # Recover deterministic evidence if competency was beyond LLM top-N cap or omitted
             ml, depth, quote, q_ver, q_span, v_src, m_claimed = "not_evidenced", 0, "", False, None, None, None
+            lookup_keys = [c_lower] + [nk.lower().strip() for nk in normalize_skills([c_lower])]
+            for lk in lookup_keys:
+                if lk in demo_norm and demo_norm[lk]:
+                    quote = demo_norm[lk]
+                    ml = "partial" if ("(semantic match" in quote.lower() or not ACTION_VERBS_RE.search(quote)) else "strong"
+                    depth = 2 if ml == "partial" else 3
+                    q_ver = True
+                    v_src = "ingest_verifier"
+                    break
+                if lk in ment_norm and ment_norm[lk]:
+                    quote = ment_norm[lk]
+                    ml = "mentioned_only"
+                    depth = 1
+                    q_ver = True
+                    v_src = "ingest_verifier"
+                    break
 
         rec = classify_single_competency(
             comp_name=c_name,
@@ -761,11 +798,27 @@ def derive_skill_buckets(canonical_competencies: List[Dict[str, Any]]) -> Dict[s
             if c.get("source", "stated") == "stated":
                 missing_required.append(name)
 
+    evidenced_keys = set()
+    for k in list(demonstrated.keys()) + list(partial.keys()) + list(mentioned_only.keys()):
+        k_low = k.lower().strip()
+        evidenced_keys.add(k_low)
+        evidenced_keys.add(canonical_taxonomy_key(k_low))
+        for nk in normalize_skills([k_low]):
+            evidenced_keys.add(nk.lower().strip())
+
+    clean_missing = []
+    for m_name in missing_required:
+        m_low = m_name.lower().strip()
+        m_norms = {m_low, canonical_taxonomy_key(m_low)} | {nk.lower().strip() for nk in normalize_skills([m_low])}
+        if m_norms & evidenced_keys:
+            continue
+        clean_missing.append(m_name)
+
     return {
         "demonstrated_skills": demonstrated,
         "partial_skills": partial,
         "mentioned_only_skills": mentioned_only,
-        "missing_required": missing_required,
+        "missing_required": clean_missing,
     }
 
 

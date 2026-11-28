@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AuthUser,
   CandidateRecord,
@@ -11,6 +11,17 @@ import {
   loginOrSignup,
   saveInterviewDecision,
 } from '../../services/api';
+import {
+  formatCandidateName,
+  formatRoleTitle,
+  formatShortDate,
+  getCandidateInitial,
+  getInterviewScoreRounded,
+  getViolationFlags,
+  isFlagged,
+  normalizeDecisionKey,
+  sanitizeRecommendation,
+} from '../../utils/candidateFormat';
 
 /* -------------------- RECRUITER AUTH MODAL -------------------- */
 interface AuthModalProps {
@@ -24,13 +35,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
   const [company, setCompany] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState(false);
+  const [legalNotice, setLegalNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
-  const submit = async () => {
+  const switchMode = (next: 'login' | 'signup') => {
+    setMode(next);
     setError(null);
+    setForgotNotice(false);
+  };
+
+  const submit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setError(null);
+    setForgotNotice(false);
     setLoading(true);
     try {
       const res = await loginOrSignup(mode, {
@@ -39,90 +61,247 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
         ...(mode === 'signup' ? { name: name.trim(), company: company.trim() } : {}),
       });
       onAuthenticated(res.token, res.user);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
   };
 
+  const hasError = Boolean(error);
+
   return (
-    <div className="modal-bg">
-      <div className="modal-panel">
-        <div>
-          <div className="brand" style={{ fontSize: 26 }}>
-            Talent-Lens
+    <div
+      className="auth-shell"
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'login' ? 'Sign in to HireVision' : 'Create a HireVision account'}
+    >
+      {/* Left Indigo Constellation Panel */}
+      <div className="auth-left">
+        <svg
+          className="auth-rings-svg"
+          viewBox="0 0 800 900"
+          preserveAspectRatio="xMinYMax slice"
+          aria-hidden="true"
+        >
+          {[140, 210, 285, 365, 450, 540, 635, 735, 840].map((r) => (
+            <circle
+              key={r}
+              cx="110"
+              cy="690"
+              r={r}
+              fill="none"
+              stroke="rgba(255,255,255,0.08)"
+              strokeWidth="1"
+            />
+          ))}
+          {/* Ambient sand constellation dots */}
+          <circle cx="290" cy="450" r="14" fill="rgba(224,207,166,0.12)" />
+          <circle cx="290" cy="450" r="4" fill="#e0cfa6" />
+          <circle cx="465" cy="505" r="12" fill="rgba(224,207,166,0.1)" />
+          <circle cx="465" cy="505" r="3.5" fill="#e0cfa6" opacity="0.85" />
+          <circle cx="110" cy="630" r="11" fill="rgba(224,207,166,0.12)" />
+          <circle cx="110" cy="630" r="3.5" fill="#e0cfa6" opacity="0.8" />
+          <circle cx="400" cy="660" r="24" fill="rgba(224,207,166,0.16)" />
+          <circle cx="400" cy="660" r="6" fill="#f1e2c0" />
+          <circle cx="360" cy="760" r="10" fill="rgba(224,207,166,0.1)" />
+          <circle cx="360" cy="760" r="3" fill="#e0cfa6" opacity="0.7" />
+        </svg>
+
+        <div className="auth-left-inner">
+          <div className="auth-wordmark">HireVision</div>
+
+          <div className="auth-left-copy">
+            <div className="auth-left-rule" aria-hidden="true" />
+            <h1 className="auth-tagline">
+              Every candidate, <em>seen clearly.</em>
+            </h1>
+            <p className="auth-left-sub">
+              Screen resumes, run proctored interviews and review objective hiring dossiers in one
+              workspace.
+            </p>
           </div>
-          <p className="soft" style={{ marginTop: 4 }}>
-            Sign in to your recruiter workspace to screen resumes and review interviews.
+        </div>
+      </div>
+
+      {/* Right Dark Recruiter Workspace Panel */}
+      <div className="auth-right">
+        <div className="auth-top-bar">
+          <span className="auth-switch-prompt">
+            {mode === 'login' ? 'New to HireVision?' : 'Already have an account?'}
+          </span>
+          <button
+            type="button"
+            className="auth-switch-pill"
+            onClick={() => switchMode(mode === 'login' ? 'signup' : 'login')}
+          >
+            {mode === 'login' ? 'Create account' : 'Sign in'}
+          </button>
+        </div>
+
+        <form className="auth-form" onSubmit={submit} noValidate>
+          <div className="auth-eyebrow">Recruiter workspace</div>
+          <h2 className="auth-title">
+            {mode === 'login' ? 'Welcome back' : 'Create account'}
+          </h2>
+          <p className="auth-subtitle">
+            {mode === 'login'
+              ? 'Sign in to screen resumes and review interviews.'
+              : 'Set up your recruiter workspace to screen resumes and review interviews.'}
           </p>
-        </div>
 
-        <div className="tabs">
-          <button
-            type="button"
-            className={mode === 'login' ? 'on' : ''}
-            onClick={() => setMode('login')}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={mode === 'signup' ? 'on' : ''}
-            onClick={() => setMode('signup')}
-          >
-            Create Account
-          </button>
-        </div>
+          <div className="auth-fields">
+            {mode === 'signup' && (
+              <>
+                <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+                  <label htmlFor="auth-name">Full name</label>
+                  <input
+                    id="auth-name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Jane Doe"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+                <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+                  <label htmlFor="auth-company">Company (optional)</label>
+                  <input
+                    id="auth-company"
+                    type="text"
+                    autoComplete="organization"
+                    placeholder="Acme Corp"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
 
-        {mode === 'signup' && (
-          <>
-            <input
-              type="text"
-              placeholder="Full name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="Company (optional)"
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-            />
-          </>
+            <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+              <label htmlFor="auth-email">Work email</label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                placeholder="name@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+              <div className="auth-field-row">
+                <label htmlFor="auth-password">Password</label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    className="auth-forgot-btn"
+                    onClick={() => setForgotNotice((v) => !v)}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <div className="auth-pw-wrap">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder={mode === 'signup' ? 'Min 6 characters' : '••••••••'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="auth-show-btn"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {forgotNotice && (
+            <p className="auth-forgot-note" role="status">
+              Password resets are managed by your HireVision workspace administrator.
+            </p>
+          )}
+
+          {error && (
+            <div className="auth-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button type="submit" className="auth-submit-btn" disabled={loading}>
+            {loading
+              ? mode === 'signup'
+                ? 'Creating account…'
+                : 'Signing in…'
+              : mode === 'signup'
+                ? 'Create account →'
+                : 'Sign in →'}
+          </button>
+
+          <p className="auth-legal">
+            By signing in you agree to the HireVision terms and privacy policy.
+          </p>
+        </form>
+
+        <div className="auth-footer">
+          <span>© HireVision</span>
+          <div className="auth-footer-links">
+            <button
+              type="button"
+              onClick={() =>
+                setLegalNotice((prev) =>
+                  prev?.startsWith('Terms')
+                    ? null
+                    : 'Terms: HireVision recruiter workspaces are intended for authorized hiring teams.'
+                )
+              }
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setLegalNotice((prev) =>
+                  prev?.startsWith('Privacy')
+                    ? null
+                    : 'Privacy: Candidate resumes and interview recordings are processed strictly for role evaluation.'
+                )
+              }
+            >
+              Privacy
+            </button>
+          </div>
+        </div>
+        {legalNotice && (
+          <div className="auth-legal-toast" role="status">
+            {legalNotice}
+          </div>
         )}
-
-        <input
-          type="email"
-          placeholder="Work email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <input
-          type="password"
-          placeholder="Password (min 6 characters)"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && submit()}
-        />
-
-        {error && <div className="err-box">{error}</div>}
-
-        <button type="button" className="btn main" disabled={loading} onClick={submit}>
-          {loading ? 'Signing in…' : mode === 'signup' ? 'Create Account →' : 'Sign In →'}
-        </button>
       </div>
     </div>
   );
 };
 
-/* -------------------- EXECUTIVE DOSSIER MODAL -------------------- */
+/* -------------------- CANDIDATE DOSSIER (FULL-WIDTH READING PAGE) -------------------- */
 interface DossierModalProps {
   open: boolean;
   candidate: CandidateRecord;
   finalScore: number;
   verdict: InterviewAnalysisResponse | null;
   threshold: number;
+  activeInterview?: StoredInterviewSummary | null;
+  onSaveFinalDecision?: (token: string, decision: string, notes: string) => Promise<void>;
+  onStartOver?: () => void;
   onClose: () => void;
 }
 
@@ -132,58 +311,400 @@ export const DossierModal: React.FC<DossierModalProps> = ({
   finalScore,
   verdict,
   threshold,
+  activeInterview,
+  onSaveFinalDecision,
+  onStartOver,
   onClose,
 }) => {
+  const [notes, setNotes] = useState('');
+  const [selectedDec, setSelectedDec] = useState<'shortlist' | 'hold' | 'reject'>('shortlist');
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [recExpanded, setRecExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setSavedMsg(null);
+    setRecExpanded(false);
+    const norm = normalizeDecisionKey(activeInterview?.recruiter_decision);
+    setSelectedDec(norm || 'shortlist');
+    setNotes(activeInterview?.recruiter_notes || '');
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, activeInterview?.token, activeInterview?.recruiter_decision, activeInterview?.recruiter_notes, onClose]);
+
   if (!open) return null;
-  const mf = verdict?.multifactor_verdict;
-  const cv = verdict?.cv_analysis;
+
+  const mf = verdict?.multifactor_verdict || activeInterview?.final_verdict;
+  const cv = verdict?.cv_analysis || activeInterview?.cv_metrics;
+  const responses = activeInterview?.responses || [];
+  const displayName = formatCandidateName(activeInterview?.candidate_name || candidate.name);
+  const roleLabel = formatRoleTitle(activeInterview?.role_title);
+
+  const nlpPct =
+    mf?.signal_breakdown?.resume_nlp_score_pct != null
+      ? Math.round(mf.signal_breakdown.resume_nlp_score_pct)
+      : Math.round(candidate.scores[0] || 0);
+  const spkPct =
+    mf?.signal_breakdown?.spoken_answer_score_pct != null
+      ? Math.round(mf.signal_breakdown.spoken_answer_score_pct)
+      : Math.round(candidate.interviewScore || 0);
+  const visPct =
+    mf?.signal_breakdown?.visual_confidence_score_pct != null
+      ? Math.round(mf.signal_breakdown.visual_confidence_score_pct)
+      : Math.round(cv?.confidence_score ?? candidate.visualScore ?? 85);
+
+  const rawFinal =
+    mf?.final_hiring_score != null ? Number(mf.final_hiring_score.toFixed(1)) : finalScore;
+  const deltaVal =
+    activeInterview?.final_verdict?.score_delta != null
+      ? Number(activeInterview.final_verdict.score_delta.toFixed(1))
+      : Number((rawFinal - nlpPct).toFixed(1));
+
+  const flagged = activeInterview
+    ? isFlagged(activeInterview)
+    : isFlagged({ cv_metrics: cv, final_verdict: mf });
+  const violationFlags = activeInterview
+    ? getViolationFlags(activeInterview)
+    : getViolationFlags({ cv_metrics: cv, final_verdict: mf });
+
+  const rawVerdictLabel = mf?.verdict || (finalScore >= threshold ? 'STRONG HIRE' : 'HOLD');
+  const verdictLabel =
+    !flagged && rawVerdictLabel.toUpperCase().includes('FLAGGED')
+      ? finalScore >= threshold
+        ? 'STRONG HIRE'
+        : 'CONSIDER'
+      : rawVerdictLabel;
+
+  const recommendationText = sanitizeRecommendation(
+    mf?.recommendation || candidate.quote || 'Review signals below.',
+    flagged
+  );
+  const isLongRec = recommendationText.length > 110;
+
+  const wpmList = responses.map((r) => r.wpm).filter((w): w is number => typeof w === 'number' && w > 0);
+  const avgWpm = wpmList.length ? Math.round(wpmList.reduce((a, b) => a + b, 0) / wpmList.length) : null;
+
+  const radius = 64;
+  const circ = 2 * Math.PI * radius;
+  const dashOffset = circ * (1 - Math.max(0, Math.min(100, finalScore)) / 100);
+
+  const handleSave = async () => {
+    if (!activeInterview || !onSaveFinalDecision) return;
+    setSaving(true);
+    setSavedMsg(null);
+    try {
+      await onSaveFinalDecision(activeInterview.token, selectedDec, notes);
+      setSavedMsg(`Decision saved: ${selectedDec.toUpperCase()}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const copySummary = async () => {
+    const lines = [
+      `HireVision Candidate Dossier: ${displayName} (${roleLabel})`,
+      `Verdict: ${verdictLabel} | Final Score: ${rawFinal}/100 (Resume ${nlpPct} -> Final ${rawFinal}, ${deltaVal >= 0 ? '+' : ''}${deltaVal})`,
+      `Signals: Resume ${nlpPct}% (45%) · Spoken ${spkPct}% (35%) · Visual ${visPct}% (20%)`,
+      `Recommendation: ${mf?.recommendation || candidate.quote || '—'}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedSummary(true);
+      window.setTimeout(() => setCopiedSummary(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
-    <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <span className="dim" style={{ textTransform: 'uppercase', letterSpacing: '0.12em' }}>
-              Executive Dossier
-            </span>
-            <h2 style={{ marginTop: 4 }}>{candidate.name}</h2>
+    <div className="ds-overlay" role="dialog" aria-modal="true" aria-label={`Candidate dossier for ${displayName}`}>
+      <div className="ds-shell">
+        <div className="ds-topbar no-print">
+          <div className="ds-topbar-left">
+            <button type="button" className="vd-btn-ghost" onClick={onClose}>
+              ← Back to verdict
+            </button>
+            <div className="brand">HireVision</div>
           </div>
-          <button
-            type="button"
-            className="btn no-print"
-            style={{ padding: '7px 14px' }}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
-
-        <div className="tools-well">
-          <div className="row">
-            <span>Final Hiring Score</span>
-            <b style={{ color: 'var(--acc)' }}>{finalScore} / 100</b>
-          </div>
-          <div className="row">
-            <span>Verdict</span>
-            <b>{mf?.verdict || (finalScore >= threshold ? 'STRONG HIRE' : 'HOLD')}</b>
-          </div>
-          <div className="row">
-            <span>Proctoring Audit</span>
-            <b style={{ color: 'var(--ok)' }}>{cv?.integrity_status || 'VERIFIED'}</b>
+          <div className="ds-topbar-right">
+            <button type="button" className="vd-btn-ghost" onClick={copySummary}>
+              {copiedSummary ? 'Copied!' : 'Copy summary'}
+            </button>
+            {onStartOver && (
+              <button type="button" className="vd-btn-ghost" onClick={onStartOver}>
+                Start over
+              </button>
+            )}
+            <button type="button" className="vd-btn-peach" onClick={() => window.print()}>
+              Download PDF report
+            </button>
           </div>
         </div>
 
-        <p className="soft" style={{ lineHeight: 1.6 }}>
-          {mf?.recommendation || candidate.quote}
-        </p>
+        <section className="ds-hero">
+          <div className="ds-hero-left">
+            <div className="ds-eyebrow">
+              CANDIDATE DOSSIER · {roleLabel.toUpperCase()}
+            </div>
+            <h1 className="ds-name">{displayName}</h1>
+            <div className="ds-verdict-line">
+              <span className={`vd-verdict-chip ${flagged ? 'rose' : finalScore >= threshold ? 'mint' : 'peach'}`}>
+                {verdictLabel}
+              </span>
+              <div className="ds-rec-wrap">
+                <span className={`ds-rec-text ${!recExpanded ? 'clamped' : ''}`}>
+                  Recommendation: {recommendationText}
+                </span>
+                {isLongRec && (
+                  <button
+                    type="button"
+                    className="ds-rec-toggle no-print"
+                    onClick={() => setRecExpanded((v) => !v)}
+                  >
+                    {recExpanded ? 'Show less' : 'Show more'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
 
-        <div className="dock-actions no-print" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn" onClick={onClose}>
-            Close
-          </button>
-          <button type="button" className="btn main" onClick={() => window.print()}>
-            Print / Save PDF
-          </button>
+          <div className="ds-hero-right">
+            <div className="ds-gauge-wrap">
+              <svg viewBox="0 0 150 150" className="ds-gauge-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="dsPeachArc" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#f6c29a" />
+                    <stop offset="100%" stopColor="#d98557" />
+                  </linearGradient>
+                </defs>
+                <circle cx="75" cy="75" r={radius} className="ds-gauge-track" />
+                <circle
+                  cx="75"
+                  cy="75"
+                  r={radius}
+                  className="ds-gauge-fill"
+                  stroke="url(#dsPeachArc)"
+                  strokeDasharray={circ}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+              <div className="ds-gauge-center">
+                <strong>{finalScore}</strong>
+                <span>/ 100</span>
+              </div>
+            </div>
+
+            <div className="ds-delta-stack">
+              <div>Resume match {nlpPct}</div>
+              <div>Final score {rawFinal}</div>
+              <div className={deltaVal >= 0 ? 'pos' : 'neg'}>
+                {deltaVal >= 0 ? `+${deltaVal}` : deltaVal} after interview
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="ds-columns">
+          <aside className="ds-left-panel">
+            <div className="ds-section">
+              <div className="ds-sec-label">SCORE SIGNALS</div>
+              <div className="vd-signals">
+                <div className="vd-sig-row">
+                  <div className="vd-sig-head">
+                    <span>Resume match · 45%</span>
+                    <b>{nlpPct}%</b>
+                  </div>
+                  <div className="vd-sig-bar">
+                    <i style={{ width: `${nlpPct}%` }} />
+                  </div>
+                </div>
+                <div className="vd-sig-row">
+                  <div className="vd-sig-head">
+                    <span>Spoken answer relevance · 35%</span>
+                    <b>{spkPct}%</b>
+                  </div>
+                  <div className="vd-sig-bar">
+                    <i style={{ width: `${spkPct}%` }} />
+                  </div>
+                </div>
+                <div className="vd-sig-row">
+                  <div className="vd-sig-head">
+                    <span>Visual confidence · 20%</span>
+                    <b>{mf?.is_written_mode ? 'Written' : `${visPct}%`}</b>
+                  </div>
+                  <div className="vd-sig-bar">
+                    <i style={{ width: `${mf?.is_written_mode ? 85 : visPct}%` }} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="ds-cv-chips">
+                <span className="ds-cv-chip">
+                  Eye contact {Math.round(cv?.eye_contact_score ?? 88)}%
+                </span>
+                <span className="ds-cv-chip">
+                  Head posture {Math.round(cv?.head_posture_score ?? 90)}%
+                </span>
+              </div>
+            </div>
+
+            <div className="ds-section">
+              <div className="ds-sec-label">PROCTORING</div>
+              <div className={`vd-proctor-line clean-flat ${flagged ? 'flagged' : 'clean'}`}>
+                <span className="vd-proctor-icon" aria-hidden="true">
+                  {flagged ? '!' : '✓'}
+                </span>
+                <div className="vd-proctor-copy">
+                  {flagged ? (
+                    <>
+                      <strong>Flagged.</strong>{' '}
+                      <span>
+                        {violationFlags.length
+                          ? violationFlags.join(' · ')
+                          : 'Integrity flags triggered.'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Integrity verified.</strong>{' '}
+                      <span>
+                        Clean session: no multi-face, phone or tab-switch violations. Single face
+                        present {Math.round((cv as { face_presence_pct?: number })?.face_presence_pct ?? 100)}%.
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="ds-proctor-meta">
+                <span>
+                  Tab switches <strong>{cv?.tab_switches ?? 0}</strong>
+                </span>
+                <span>
+                  Drops <strong>{(cv as { camera_drops?: number })?.camera_drops ?? 0}</strong>
+                </span>
+                <span>
+                  Speech <strong>{avgWpm != null ? `${avgWpm} WPM` : '—'}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="ds-section no-print">
+              <div className="ds-sec-label">YOUR DECISION</div>
+              <div className="vd-decision-pills">
+                <button
+                  type="button"
+                  className={`vd-dec-pill shortlist ${selectedDec === 'shortlist' ? 'active' : ''}`}
+                  onClick={() => setSelectedDec('shortlist')}
+                >
+                  Shortlist
+                </button>
+                <button
+                  type="button"
+                  className={`vd-dec-pill hold ${selectedDec === 'hold' ? 'active' : ''}`}
+                  onClick={() => setSelectedDec('hold')}
+                >
+                  Hold
+                </button>
+                <button
+                  type="button"
+                  className={`vd-dec-pill reject ${selectedDec === 'reject' ? 'active' : ''}`}
+                  onClick={() => setSelectedDec('reject')}
+                >
+                  Reject
+                </button>
+              </div>
+              <label className="ds-notes-lbl">
+                <span>Recruiter notes</span>
+                <textarea
+                  rows={2}
+                  placeholder="Proceed to final round..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </label>
+              {activeInterview && onSaveFinalDecision && (
+                <button
+                  type="button"
+                  className="vd-btn-peach"
+                  style={{ width: '100%' }}
+                  disabled={saving}
+                  onClick={handleSave}
+                >
+                  {saving ? 'Saving…' : 'Save final decision'}
+                </button>
+              )}
+              {savedMsg && <div className="vd-saved-note">{savedMsg}</div>}
+            </div>
+          </aside>
+
+          <main className="ds-right-col">
+            <div className="ds-sec-label">QUESTION BY QUESTION</div>
+
+            {responses.length === 0 ? (
+              <p className="vd-muted" style={{ marginTop: 12 }}>
+                No multi-question interview transcript recorded yet.
+              </p>
+            ) : (
+              <div className="ds-qa-articles">
+                {responses.map((r, idx) => {
+                  const depth = Math.max(0, Math.min(4, Math.round(r.depth_score ?? 0)));
+                  const qPct = Math.round(r.relevance_percentage ?? r.spoken_answer_score ?? 0);
+                  return (
+                    <article className="ds-qa-article" key={r.question_id || idx}>
+                      <div className="ds-qa-head">
+                        <div className="ds-qa-topic-row">
+                          <span className="ds-qa-q">Q{idx + 1}</span>
+                          <span className="ds-qa-topic">
+                            {r.target_competency || 'Assessment'}
+                          </span>
+                        </div>
+                        <div className="ds-qa-score-row">
+                          <span className="vd-depth-pips" aria-label={`Depth ${depth} of 4`}>
+                            {[1, 2, 3, 4].map((p) => (
+                              <i key={p} className={p <= depth ? 'on' : ''} />
+                            ))}
+                          </span>
+                          <span className="ds-qa-pct">{qPct}%</span>
+                        </div>
+                      </div>
+
+                      <h3 className="ds-qa-prompt">{r.question}</h3>
+
+                      <blockquote className="ds-qa-quote">
+                        {r.transcript || 'No spoken response recorded.'}
+                      </blockquote>
+
+                      {r.evaluation_feedback && (
+                        <p className="ds-qa-feedback">
+                          <strong>Feedback · </strong>
+                          {r.evaluation_feedback}
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {responses.some((r) => r.transcript) && (
+              <div className="ds-stt-box">
+                <div className="ds-sec-label">WHISPER STT VERBATIM TRANSCRIPT</div>
+                {responses.map((r, idx) => (
+                  <p key={r.question_id || idx} className="ds-stt-line">
+                    <strong>Q{idx + 1}:</strong> {r.transcript || '—'}
+                    {r.wpm != null ? ` (${Math.round(r.wpm)} WPM)` : ''}
+                  </p>
+                ))}
+              </div>
+            )}
+          </main>
         </div>
       </div>
     </div>
@@ -193,47 +714,108 @@ export const DossierModal: React.FC<DossierModalProps> = ({
 /* -------------------- INVITE MODAL -------------------- */
 interface InviteModalProps {
   open: boolean;
-  candidate: CandidateRecord;
+  candidates: CandidateRecord[];
+  blindMode?: boolean;
   jobText: string;
   matchScore: number;
   onClose: () => void;
+  onInviteCreated?: () => void;
+  onGoToVerdict?: () => void;
+}
+
+function inferRoleTitle(jobText: string): string {
+  const firstLine = (jobText || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^(?:job\s*title|role|position)\s*[:\-]\s*/i, '').trim())
+    .find(Boolean);
+  if (firstLine && firstLine.split(/\s+/).length <= 8 && firstLine.length <= 64) {
+    return firstLine.replace(/[.:]+$/, '');
+  }
+  return 'Target Role';
 }
 
 export const InviteModal: React.FC<InviteModalProps> = ({
   open,
-  candidate,
+  candidates,
+  blindMode = false,
   jobText,
   matchScore,
   onClose,
+  onInviteCreated,
+  onGoToVerdict,
 }) => {
-  const [roleTitle, setRoleTitle] = useState('Staff ML Engineer');
+  const [roleTitle, setRoleTitle] = useState('Target Role');
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<InviteResult | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [results, setResults] = useState<{ label: string; email?: string; invite: InviteResult }[]>([]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open) {
+      setError(null);
+      setResults([]);
+      setCopiedToken(null);
+      setRoleTitle(inferRoleTitle(jobText));
+      setEmail(candidates.length === 1 ? candidates[0].candidateEmail || '' : '');
+    }
+  }, [open, jobText, candidates]);
+
+  if (!open || !candidates.length) return null;
+
+  const isBatch = candidates.length > 1;
+  const primary = candidates[0];
+  const displayTarget = isBatch
+    ? `${candidates.length} selected candidates`
+    : blindMode
+      ? `Candidate (${primary.candidate_id})`
+      : primary.name;
 
   const send = async () => {
     setError(null);
     setLoading(true);
     try {
-      const res = await createInterviewInvite({
-        candidate_id: candidate.candidate_id,
-        candidate_name: candidate.name,
-        candidate_email: email.trim() || undefined,
-        role_title: roleTitle.trim() || 'Target Role',
-        jd_text: jobText,
-        nlp_result: candidate.raw || {
-          fit_score: matchScore,
-          total_experience: candidate.experienceYears,
-        },
-      });
-      setResult(res);
+      const created: { label: string; email?: string; invite: InviteResult }[] = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        const candEmail =
+          !isBatch && email.trim()
+            ? email.trim()
+            : cand.candidateEmail || undefined;
+        const res = await createInterviewInvite({
+          candidate_id: cand.candidate_id,
+          candidate_name: cand.name,
+          candidate_email: candEmail,
+          role_title: roleTitle.trim() || 'Target Role',
+          jd_text: jobText,
+          nlp_result: cand.raw || {
+            fit_score: matchScore,
+            total_experience: cand.experienceYears,
+          },
+          base_url: window.location.origin,
+        });
+        created.push({
+          label: blindMode ? `Candidate #${cand.rank || i + 1}` : cand.name,
+          email: candEmail,
+          invite: res,
+        });
+      }
+      setResults(created);
+      onInviteCreated?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const copyLink = async (token: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedToken(token);
+      window.setTimeout(() => setCopiedToken((t) => (t === token ? null : t)), 1800);
+    } catch {
+      // fallback handled by readonly input select
     }
   };
 
@@ -246,119 +828,407 @@ export const InviteModal: React.FC<InviteModalProps> = ({
             ✕
           </button>
         </div>
-        <p className="soft">Generate an async AI interview link for {candidate.name}.</p>
-        <input
-          type="text"
-          placeholder="Role title"
-          value={roleTitle}
-          onChange={(e) => setRoleTitle(e.target.value)}
-        />
-        <input
-          type="email"
-          placeholder="Candidate email (optional)"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        {error && <div className="err-box">{error}</div>}
-        {result && (
-          <div className="tools-well">
-            <span className="dim">Shareable Candidate Link:</span>
+        <p className="soft">
+          Generate a proctored AI interview link and send the invitation email to{' '}
+          <strong style={{ color: 'var(--moon)' }}>{displayTarget}</strong>.
+        </p>
+        <label>
+          <span>Role title</span>
+          <input
+            type="text"
+            placeholder="Role title"
+            value={roleTitle}
+            onChange={(e) => setRoleTitle(e.target.value)}
+          />
+        </label>
+        {!isBatch && (
+          <label>
+            <span>Candidate email</span>
             <input
-              type="text"
-              readOnly
-              value={result.invite_url || `${window.location.origin}/?interview=${result.token}`}
-              onClick={(e) => (e.target as HTMLInputElement).select()}
+              type="email"
+              placeholder="candidate@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
             />
+          </label>
+        )}
+        {error && <div className="err-box">{error}</div>}
+        {results.length > 0 && (
+          <div className="tools-well" role="status" aria-live="polite">
+            {results.every((r) => r.invite.email_sent) ? (
+              <div className="badge" style={{ width: '100%', justifyContent: 'center', fontWeight: 600 }}>
+                ✓ Email sent
+                {results.length === 1 && results[0].email ? ` to ${results[0].email}` : ''}
+              </div>
+            ) : (
+              <div className="warn-box">
+                Invitation link created, but email delivery failed for at least one recipient. Copy the link below to share manually.
+              </div>
+            )}
+            <span className="dim">
+              Invitation{results.length > 1 ? 's' : ''} created (deadline{' '}
+              {results[0].invite.deadline_iso}):
+            </span>
+            {results.map(({ label, email: sentTo, invite }) => {
+              const url =
+                invite.invite_url || `${window.location.origin}/?interview=${invite.token}`;
+              return (
+                <div
+                  key={invite.token}
+                  style={{
+                    display: 'grid',
+                    gap: 6,
+                    paddingTop: results.length > 1 ? 8 : 0,
+                    borderTop:
+                      results.length > 1 ? '1px solid rgba(236, 230, 218, .08)' : 'none',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <strong>{label}</strong>
+                    {invite.email_sent ? (
+                      <span style={{ color: 'var(--ok)', fontWeight: 600 }}>
+                        ✓ Email sent{sentTo ? ` · ${sentTo}` : ''} ({invite.email_provider || 'smtp'})
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--warn)' }}>
+                        Link ready · {invite.email_error || 'No email sent'}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="text"
+                      readOnly
+                      value={url}
+                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                    />
+                    <button
+                      type="button"
+                      className="btn pill"
+                      style={{ padding: '8px 14px', fontSize: 12.5 }}
+                      onClick={() => copyLink(invite.token, url)}
+                    >
+                      {copiedToken === invite.token ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
         <div className="dock-actions" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="btn main" disabled={loading} onClick={send}>
-            {loading ? 'Sending…' : 'Generate & Send Invite →'}
-          </button>
+          {results.length > 0 && onGoToVerdict && (
+            <button
+              type="button"
+              className="btn pill"
+              onClick={() => {
+                onClose();
+                onGoToVerdict();
+              }}
+            >
+              View Status in Verdict →
+            </button>
+          )}
+          {results.length > 0 && results.every((r) => r.invite.email_sent) ? (
+            <button type="button" className="btn main" onClick={onClose}>
+              Done
+            </button>
+          ) : (
+            <button type="button" className="btn main" disabled={loading} onClick={send}>
+              {loading
+                ? 'Sending…'
+                : results.length > 0
+                  ? 'Retry Send Email →'
+                  : isBatch
+                    ? `Generate & Email ${candidates.length} Invites →`
+                    : 'Generate & Send Email Invite →'}
+            </button>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-/* -------------------- INTERVIEW SUBMISSIONS REVIEW MODAL -------------------- */
+/* -------------------- INTERVIEW SUBMISSIONS REVIEW DRAWER -------------------- */
 interface ReviewModalProps {
   open: boolean;
   interviews: StoredInterviewSummary[];
+  threshold?: number;
+  onSelectInterview?: (token: string) => void;
+  onSaveFinalDecision?: (token: string, decision: string, notes: string) => Promise<void>;
   onClose: () => void;
   onRefresh: () => void;
 }
 
+type ReviewFilter = 'all' | 'unreviewed' | 'shortlist' | 'reject';
+
 export const ReviewModal: React.FC<ReviewModalProps> = ({
   open,
   interviews,
+  threshold = 78,
+  onSelectInterview,
+  onSaveFinalDecision,
   onClose,
   onRefresh,
 }) => {
   const [savingToken, setSavingToken] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ReviewFilter>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const counts = useMemo(() => {
+    let aboveBar = 0;
+    let pending = 0;
+    let decided = 0;
+    let unreviewed = 0;
+    let shortlisted = 0;
+    let rejected = 0;
+
+    interviews.forEach((iv) => {
+      const sc = getInterviewScoreRounded(iv);
+      if (sc != null && sc >= threshold) aboveBar += 1;
+      if (sc == null) pending += 1;
+      const dec = normalizeDecisionKey(iv.recruiter_decision);
+      if (dec) {
+        decided += 1;
+        if (dec === 'shortlist') shortlisted += 1;
+        if (dec === 'reject') rejected += 1;
+      } else {
+        unreviewed += 1;
+      }
+    });
+
+    return {
+      total: interviews.length,
+      aboveBar,
+      pending,
+      decided,
+      unreviewed,
+      shortlisted,
+      rejected,
+    };
+  }, [interviews, threshold]);
+
+  const filtered = useMemo(() => {
+    const sorted = [...interviews].sort((a, b) => {
+      const sa = getInterviewScoreRounded(a);
+      const sb = getInterviewScoreRounded(b);
+      if (sa != null && sb != null) return sb - sa;
+      if (sa != null) return -1;
+      if (sb != null) return 1;
+      return (a.candidate_name || '').localeCompare(b.candidate_name || '');
+    });
+    if (filter === 'all') return sorted;
+    return sorted.filter((iv) => {
+      const dec = normalizeDecisionKey(iv.recruiter_decision);
+      if (filter === 'unreviewed') return !dec;
+      return dec === filter;
+    });
+  }, [interviews, filter]);
 
   if (!open) return null;
 
-  const markDecision = async (token: string, decision: string) => {
+  const markDecision = async (token: string, decision: 'shortlist' | 'hold' | 'reject') => {
     setSavingToken(token);
     try {
-      await saveInterviewDecision(token, decision, '');
-      onRefresh();
+      const iv = interviews.find((x) => x.token === token);
+      if (onSaveFinalDecision) {
+        await onSaveFinalDecision(token, decision, iv?.recruiter_notes || '');
+      } else {
+        await saveInterviewDecision(token, decision, iv?.recruiter_notes || '');
+        onRefresh();
+      }
     } finally {
       setSavingToken(null);
     }
   };
 
   return (
-    <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-panel" style={{ maxWidth: 640 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2>Interview Submissions</h2>
-          <button type="button" className="btn" style={{ padding: '7px 14px' }} onClick={onClose}>
+    <div
+      className="rv-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Interview submissions review drawer"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="rv-left-summary">
+        <div className="rv-eyebrow">REVIEWS</div>
+        <h2 className="rv-left-title">Every interview, one decision at a time.</h2>
+
+        <div className="rv-stats-row">
+          <div className="rv-stat">
+            <strong>{counts.total}</strong>
+            <span>submissions</span>
+          </div>
+          <div className="rv-stat">
+            <strong className="peach">{counts.aboveBar}</strong>
+            <span>above your bar ({threshold})</span>
+          </div>
+          <div className="rv-stat">
+            <strong>{counts.pending}</strong>
+            <span>still pending</span>
+          </div>
+          <div className="rv-stat">
+            <strong>{counts.decided}</strong>
+            <span>decided so far</span>
+          </div>
+        </div>
+      </div>
+
+      <aside className="rv-drawer">
+        <div className="rv-drawer-head">
+          <h2>Interview submissions</h2>
+          <button
+            type="button"
+            className="vd-btn-icon"
+            aria-label="Close reviews drawer"
+            onClick={onClose}
+          >
             ✕
           </button>
         </div>
-        {interviews.length === 0 ? (
-          <p className="soft">No submitted interviews recorded yet.</p>
-        ) : (
-          <div className="rows">
-            {interviews.map((iv) => (
-              <div className="tools-well" key={iv.token}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                  <div>
-                    <strong>{iv.candidate_name}</strong>
-                    <div className="dim">
-                      {iv.role_title} · {iv.status}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <b style={{ color: 'var(--acc)' }}>
-                      {iv.final_verdict?.final_hiring_score != null
-                        ? `${Math.round(iv.final_verdict.final_hiring_score)} / 100`
-                        : 'Pending'}
-                    </b>
-                    <div className="dim">{iv.recruiter_decision || 'unreviewed'}</div>
-                  </div>
-                </div>
-                <div className="dock-actions">
-                  {(['shortlist', 'hold', 'reject'] as const).map((dec) => (
+
+        <div className="rv-filter-chips" role="tablist" aria-label="Filter interview submissions">
+          {(
+            [
+              ['all', `All ${counts.total}`],
+              ['unreviewed', `Unreviewed ${counts.unreviewed}`],
+              ['shortlist', `Shortlisted ${counts.shortlisted}`],
+              ['reject', `Rejected ${counts.rejected}`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === key}
+              key={key}
+              className={`rv-filter-chip ${filter === key ? 'active' : ''}`}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="rv-list dark-scroll">
+          {filtered.length === 0 ? (
+            <p className="vd-muted" style={{ padding: '20px 0' }}>
+              No matching interview submissions.
+            </p>
+          ) : (
+            (() => {
+              const nameCounts = new Map<string, number>();
+              filtered.forEach((row) => {
+                const n = formatCandidateName(row.candidate_name);
+                nameCounts.set(n, (nameCounts.get(n) || 0) + 1);
+              });
+              const seenCounts = new Map<string, number>();
+
+              return filtered.map((iv) => {
+                const sc = getInterviewScoreRounded(iv);
+                const aboveBar = sc != null && sc >= threshold;
+                const flagged = isFlagged(iv);
+                const dec = normalizeDecisionKey(iv.recruiter_decision);
+                const nameClean = formatCandidateName(iv.candidate_name);
+                const totalDup = nameCounts.get(nameClean) || 1;
+                const occ = (seenCounts.get(nameClean) || 0) + 1;
+                seenCounts.set(nameClean, occ);
+
+                const shortDate = formatShortDate(iv.completed_at || iv.created_at);
+                const disambig =
+                  totalDup > 1 ? (shortDate ? ` · ${shortDate}` : ` · #${occ}`) : '';
+                const roleClean = formatRoleTitle(iv.role_title);
+                const statusTxt =
+                  (iv.status || 'invited').toLowerCase() === 'completed'
+                    ? 'Completed'
+                    : (iv.status || 'invited').toLowerCase() === 'processing'
+                      ? 'Evaluating'
+                      : (iv.status || 'invited').toLowerCase() === 'in_progress'
+                        ? 'In progress'
+                        : 'Invited';
+                const isDemo = (iv.token || '').startsWith('demo_') || (iv.job_id || '').includes('demo');
+
+                return (
+                  <div className="rv-row" key={iv.token}>
                     <button
                       type="button"
-                      key={dec}
-                      className={`btn pill ${iv.recruiter_decision === dec ? 'on-pill' : ''}`}
-                      style={{ padding: '7px 14px', fontSize: 12.5 }}
-                      disabled={savingToken === iv.token}
-                      onClick={() => markDecision(iv.token, dec)}
+                      className="rv-row-main"
+                      onClick={() => onSelectInterview?.(iv.token)}
                     >
-                      {dec.toUpperCase()}
+                      <span className={`rv-avatar ${aboveBar ? 'peach' : ''}`} aria-hidden="true">
+                        {getCandidateInitial(iv.candidate_name)}
+                      </span>
+                      <div className="rv-row-info">
+                        <div className="rv-row-name-line">
+                          <strong title={iv.candidate_name}>{nameClean}</strong>
+                          {flagged && <span className="rv-tag rose">Flagged</span>}
+                          {isDemo && !flagged && <span className="rv-tag">Demo</span>}
+                        </div>
+                        <div className="rv-row-sub" title={`${roleClean} · ${statusTxt}${disambig}`}>
+                          {roleClean} · {statusTxt}
+                          {disambig}
+                        </div>
+                      </div>
                     </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+
+                    <div className="rv-row-score-col">
+                      <strong className={aboveBar ? 'peach' : sc == null ? 'pending' : ''}>
+                        {sc != null ? sc : 'Pending'}
+                      </strong>
+                      <span>{dec || 'unreviewed'}</span>
+                    </div>
+
+                    <div className="rv-row-actions">
+                      <button
+                        type="button"
+                        disabled={savingToken === iv.token}
+                        className={`rv-act-btn shortlist ${dec === 'shortlist' ? 'active' : ''}`}
+                        onClick={() => markDecision(iv.token, 'shortlist')}
+                      >
+                        Shortlist
+                      </button>
+                      <div className="rv-act-subrow">
+                        <button
+                          type="button"
+                          disabled={savingToken === iv.token}
+                          className={`rv-act-btn hold ${dec === 'hold' ? 'active' : ''}`}
+                          onClick={() => markDecision(iv.token, 'hold')}
+                        >
+                          Hold
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingToken === iv.token}
+                          className={`rv-act-btn reject ${dec === 'reject' ? 'active' : ''}`}
+                          onClick={() => markDecision(iv.token, 'reject')}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              });
+            })()
+          )}
+        </div>
+      </aside>
     </div>
   );
 };
