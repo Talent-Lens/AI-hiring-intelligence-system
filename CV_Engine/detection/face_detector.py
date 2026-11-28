@@ -15,16 +15,28 @@ def _iou(box_a, box_b):
     return inter / max(union, 1.0)
 
 
-def _nms_faces(boxes, iou_thresh=0.32):
+def _nms_faces(boxes, iou_thresh=0.25):
     if not boxes:
         return np.empty((0, 4), dtype=int)
     sorted_boxes = sorted(boxes, key=lambda b: b[2] * b[3], reverse=True)
     kept = []
     for box in sorted_boxes:
-        if any(_iou(box, prev) > iou_thresh for prev in kept):
+        bx, by, bw, bh = box
+        b_area = float(max(bw * bh, 1))
+        duplicate = False
+        for px, py, pw, ph in kept:
+            if _iou(box, (px, py, pw, ph)) > iou_thresh:
+                duplicate = True
+                break
+            ix = max(0, min(bx + bw, px + pw) - max(bx, px))
+            iy = max(0, min(by + bh, py + ph) - max(by, py))
+            inter = float(ix * iy)
+            if inter / b_area > 0.45:
+                duplicate = True
+                break
+        if duplicate:
             continue
         # Drop tiny nested/spurious sub-boxes inside a primary face
-        bx, by, bw, bh = box
         cx, cy = bx + bw * 0.5, by + bh * 0.5
         inside_primary = False
         for px, py, pw, ph in kept:
@@ -41,10 +53,16 @@ class FaceDetector:
         base_path = os.path.dirname(__file__)
 
         face_path = os.path.join(base_path, "haarcascade_frontalface_default.xml")
+        alt2_path = os.path.join(getattr(cv2.data, "haarcascades", base_path), "haarcascade_frontalface_alt2.xml")
         eye_path = os.path.join(base_path, "haarcascade_eye.xml")
         profile_path = os.path.join(getattr(cv2.data, "haarcascades", base_path), "haarcascade_profileface.xml")
 
         self.face_cascade = cv2.CascadeClassifier(face_path)
+        self.alt2_cascade = (
+            cv2.CascadeClassifier(alt2_path)
+            if os.path.exists(alt2_path)
+            else None
+        )
         self.eye_cascade = cv2.CascadeClassifier(eye_path)
         self.profile_cascade = (
             cv2.CascadeClassifier(profile_path)
@@ -61,12 +79,22 @@ class FaceDetector:
         candidates = []
         frontal = self.face_cascade.detectMultiScale(
             eq,
-            scaleFactor=1.15,
+            scaleFactor=1.12,
             minNeighbors=5,
-            minSize=(48, 48),
+            minSize=(40, 40),
         )
         for (x, y, w, h) in frontal:
             candidates.append((int(x), int(y), int(w), int(h)))
+
+        if self.alt2_cascade is not None and not self.alt2_cascade.empty():
+            alt2 = self.alt2_cascade.detectMultiScale(
+                eq,
+                scaleFactor=1.12,
+                minNeighbors=5,
+                minSize=(40, 40),
+            )
+            for (x, y, w, h) in alt2:
+                candidates.append((int(x), int(y), int(w), int(h)))
 
         # Also check profile cascades to catch a second person angled sideways
         if self.profile_cascade is not None and not self.profile_cascade.empty():

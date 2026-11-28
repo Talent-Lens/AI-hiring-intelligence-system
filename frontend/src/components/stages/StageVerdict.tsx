@@ -14,6 +14,7 @@ import {
   isFlagged,
   normalizeDecisionKey,
 } from '../../utils/candidateFormat';
+import { VerdictRidgeChart, VerdictChartItem } from './VerdictRidgeChart';
 
 interface StageVerdictProps {
   candidate: CandidateRecord;
@@ -55,6 +56,15 @@ function getVerdictBadgeTone(verdictText: string, aboveThreshold: boolean): 'min
     return 'rose';
   }
   return aboveThreshold ? 'mint' : 'rose';
+}
+
+function shortenLabelName(name: string, compact: boolean): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return parts[0] || 'Candidate';
+  if (compact || name.length > 16) {
+    return `${parts[0]} ${parts[parts.length - 1].charAt(0)}.`;
+  }
+  return name;
 }
 
 export const StageVerdict: React.FC<StageVerdictProps> = ({
@@ -117,27 +127,48 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
     }
   };
 
-  // Chart items derived from real interviews, with shared isFlagged() and duplicate-name disambiguator
-  const chartItems = useMemo(() => {
+  // Chart items derived from real interviews, with shared isFlagged() and unique readable labels
+  const chartItems: VerdictChartItem[] = useMemo(() => {
     if (sortedInterviews.length > 0) {
+      const compact = sortedInterviews.length > 12;
       const baseNames = sortedInterviews.map((iv) => formatCandidateName(iv.candidate_name));
-      const nameCounts = new Map<string, number>();
-      baseNames.forEach((n) => nameCounts.set(n, (nameCounts.get(n) || 0) + 1));
-      const seenCounts = new Map<string, number>();
+      const shortBases = baseNames.map((n) => shortenLabelName(n, compact));
+
+      const baseCounts = new Map<string, number>();
+      shortBases.forEach((n) => baseCounts.set(n.toLowerCase(), (baseCounts.get(n.toLowerCase()) || 0) + 1));
+
+      const nameDateKeys = sortedInterviews.map((iv, idx) => {
+        const sd = formatShortDate(iv.completed_at || iv.created_at);
+        return `${shortBases[idx].toLowerCase()}|${sd}`;
+      });
+      const dateKeyCounts = new Map<string, number>();
+      nameDateKeys.forEach((k) => dateKeyCounts.set(k, (dateKeyCounts.get(k) || 0) + 1));
+      const seenDateKey = new Map<string, number>();
 
       return sortedInterviews.map((iv, idx) => {
         const cleanName = baseNames[idx];
-        const totalWithSameName = nameCounts.get(cleanName) || 1;
-        const occ = (seenCounts.get(cleanName) || 0) + 1;
-        seenCounts.set(cleanName, occ);
-
+        const shortBase = shortBases[idx];
+        const dupName = (baseCounts.get(shortBase.toLowerCase()) || 1) > 1;
         const sc = getInterviewScoreRounded(iv);
         const flagged = isFlagged(iv);
         const roleClean = formatRoleTitle(iv.role_title);
         const shortDate = formatShortDate(iv.completed_at || iv.created_at);
-        const disambig =
-          totalWithSameName > 1 ? (shortDate ? ` · ${shortDate}` : ` · #${occ}`) : '';
 
+        const ndKey = nameDateKeys[idx];
+        const occ = (seenDateKey.get(ndKey) || 0) + 1;
+        seenDateKey.set(ndKey, occ);
+        const sameNameAndDate = (dateKeyCounts.get(ndKey) || 1) > 1;
+
+        let shortLabel = shortBase;
+        if (dupName) {
+          if (shortDate && !sameNameAndDate) {
+            shortLabel = `${shortBase} (${shortDate})`;
+          } else {
+            shortLabel = `${shortBase} #${occ}`;
+          }
+        }
+
+        const disambig = dupName ? (shortDate ? ` · ${shortDate}` : ` · #${occ}`) : '';
         const subline = flagged
           ? `Flagged${disambig}`
           : sc == null
@@ -148,6 +179,7 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
           key: iv.token,
           token: iv.token as string | null,
           name: cleanName,
+          shortLabel,
           fullName: iv.candidate_name || cleanName,
           subline,
           score: sc,
@@ -158,12 +190,23 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
       });
     }
 
-    return ranked.map((r) => {
-      const cleanName = formatCandidateName(r.candidate.name);
+    const compact = ranked.length > 12;
+    const baseNames = ranked.map((r) => formatCandidateName(r.candidate.name));
+    const counts = new Map<string, number>();
+    baseNames.forEach((n) => counts.set(n.toLowerCase(), (counts.get(n.toLowerCase()) || 0) + 1));
+    const seen = new Map<string, number>();
+
+    return ranked.map((r, idx) => {
+      const cleanName = baseNames[idx];
+      const shortBase = shortenLabelName(cleanName, compact);
+      const occ = (seen.get(shortBase.toLowerCase()) || 0) + 1;
+      seen.set(shortBase.toLowerCase(), occ);
+      const dup = (counts.get(cleanName.toLowerCase()) || 1) > 1;
       return {
         key: r.candidate.candidate_id,
         token: null as string | null,
         name: cleanName,
+        shortLabel: dup ? `${shortBase} #${occ}` : shortBase,
         fullName: r.candidate.name || cleanName,
         subline: 'Screened · not invited',
         score: Math.round(r.matchScore),
@@ -303,112 +346,12 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
           </div>
 
           <div className="vd-chart-shell">
-            <div className="vd-y-axis" aria-hidden="true">
-              <span>100</span>
-              <span>75</span>
-              <span>50</span>
-              <span>25</span>
-              <span>0</span>
-            </div>
-
-            <div className="vd-chart-scroll">
-              <div
-                className="vd-plot-area"
-                style={{ ['--vd-cols' as string]: Math.max(4, chartItems.length) }}
-              >
-                <div className="vd-plot-inner">
-                  {/* Warm horizon light above threshold */}
-                  <div
-                    className="vd-threshold-light"
-                    style={{ height: `${100 - threshold}%` }}
-                    aria-hidden="true"
-                  />
-
-                  {/* Grid guide lines */}
-                  {[25, 50, 75, 100].map((tick) => (
-                    <div
-                      key={tick}
-                      className="vd-grid-line"
-                      style={{ bottom: `${tick}%` }}
-                      aria-hidden="true"
-                    />
-                  ))}
-
-                  {/* Full-width peach threshold bar */}
-                  <div
-                    className="vd-threshold-line"
-                    style={{ bottom: `${threshold}%` }}
-                    aria-hidden="true"
-                  >
-                    <span className="vd-threshold-pill">Bar · {threshold}</span>
-                  </div>
-
-                  {/* Candidate Lollipop Columns */}
-                  <div className="vd-columns">
-                    {chartItems.map((item) => {
-                      const isAbove = item.score != null && item.score >= threshold;
-                      const isSelected = Boolean(item.token && activeInterview?.token === item.token);
-                      const stateClass = item.isPending
-                        ? 'pending'
-                        : isAbove
-                          ? 'above'
-                          : 'below';
-
-                      return (
-                        <button
-                          type="button"
-                          key={item.key}
-                          className={`vd-col ${stateClass} ${isSelected ? 'selected' : ''}`}
-                          disabled={!item.selectable}
-                          aria-pressed={isSelected}
-                          aria-label={`${item.name}: ${item.isPending
-                              ? 'Pending submission'
-                              : `score ${item.score}, ${isAbove ? 'above bar' : 'below bar'}`
-                            }${item.flagged ? ', flagged' : ''}`}
-                          onClick={() => item.token && onSelectInterview(item.token)}
-                        >
-                          <div className="vd-stem-zone">
-                            {item.isPending ? (
-                              <div className="vd-orb-anchor" style={{ bottom: '8%' }}>
-                                <span className="vd-col-score pending-txt">Pending</span>
-                                <span className="vd-orb pending" aria-hidden="true" />
-                              </div>
-                            ) : (
-                              <>
-                                <span
-                                  className="vd-stem"
-                                  style={{ height: `${Math.max(4, item.score || 0)}%` }}
-                                  aria-hidden="true"
-                                />
-                                <div
-                                  className="vd-orb-anchor"
-                                  style={{ bottom: `${Math.max(4, item.score || 0)}%` }}
-                                >
-                                  <span className="vd-col-score">{item.score}</span>
-                                  <span className="vd-orb" aria-hidden="true" />
-                                </div>
-                              </>
-                            )}
-                          </div>
-
-                          <div className="vd-col-labels">
-                            <span className="vd-col-name" title={item.fullName}>
-                              {item.name}
-                            </span>
-                            <span
-                              className={`vd-col-sub ${item.flagged ? 'flagged' : ''}`}
-                              title={item.subline}
-                            >
-                              {item.subline}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
+            <VerdictRidgeChart
+              items={chartItems}
+              threshold={threshold}
+              selectedToken={activeInterview?.token || null}
+              onSelectInterview={onSelectInterview}
+            />
           </div>
 
           {/* Bottom Control Dock */}

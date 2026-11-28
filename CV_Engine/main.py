@@ -203,17 +203,40 @@ def _iter_video_frames(video_source, max_duration=2, max_samples=15):
         cap = cv2.VideoCapture(video_source)
         if not cap.isOpened():
             return
-        total_v_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        step = max(1, total_v_frames // max_samples) if total_v_frames > max_samples else 1
+        raw_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        total_v_frames = int(raw_count) if raw_count and 0 < raw_count <= 1_000_000 else 0
+        if total_v_frames == 0:
+            # Browser-recorded .webm files often report negative/invalid CAP_PROP_FRAME_COUNT;
+            # count frames via fast cap.grab() so we sample evenly across the full duration.
+            while cap.grab():
+                total_v_frames += 1
+            cap.release()
+            if total_v_frames == 0:
+                return
+            cap = cv2.VideoCapture(video_source)
+            if not cap.isOpened():
+                return
+
+        if total_v_frames <= max_samples:
+            target_indices = set(range(total_v_frames))
+        else:
+            target_indices = {
+                int(i * (total_v_frames - 1) / max(max_samples - 1, 1))
+                for i in range(max_samples)
+            }
+
         idx = 0
         yielded = 0
-        while yielded < max_samples:
-            ret, frame = cap.read()
-            if not ret or frame is None:
-                break
-            if idx % step == 0:
+        while yielded < len(target_indices) and idx < total_v_frames:
+            if idx in target_indices:
+                ret, frame = cap.read()
+                if not ret or frame is None:
+                    break
                 yield frame
                 yielded += 1
+            else:
+                if not cap.grab():
+                    break
             idx += 1
         cap.release()
         return
@@ -276,11 +299,12 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
             if face_mesh is not None:
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 n_faces, mp_eye, mp_fwd, mp_extreme_side, mp_down = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
-                if n_faces > 1:
+                effective_faces = max(n_faces, len(faces))
+                if effective_faces > 1:
                     multi_face_frames += 1
-                if n_faces >= 1:
+                if effective_faces >= 1:
                     any_face_frames += 1
-                    if n_faces == 1:
+                    if effective_faces == 1:
                         single_face_frames += 1
                     if mp_down:
                         downward_gaze_frames += 1

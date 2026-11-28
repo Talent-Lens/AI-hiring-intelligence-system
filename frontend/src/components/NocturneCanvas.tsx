@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { STAGE_PALETTES } from '../data/samples';
+import {
+  CONVERGENCE_ZONES,
+  STAGE_PALETTES,
+  ZONES,
+  getConvergenceZone,
+} from '../data/samples';
 import { RankedCandidate, StageIndex } from '../types/hiring';
 
 export interface CanvasRenderState {
@@ -27,20 +32,20 @@ interface NocturneCanvasProps {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
-  ({ state, onSelectCandidate, stage0NodeRefs, stage1NodeRefs }) => {
+  ({ state, onSelectCandidate, stage0NodeRefs: _stage0NodeRefs, stage1NodeRefs }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const renderRef = useRef<CanvasRenderState>(state);
     const selectCbRef = useRef(onSelectCandidate);
-    const stage0RefsObjRef = useRef(stage0NodeRefs);
     const nodeRefsObjRef = useRef(stage1NodeRefs);
     const prevStageRef = useRef<StageIndex>(state.stage);
     const prevSelectedRef = useRef<number | null>(state.selectedIndex);
     const nodePosRef = useRef<Record<number, [number, number]>>({});
-    const intakeDriftRef = useRef<number>(0);
+    const nodeAnimRef = useRef<
+      Record<string, { score: number; r: number; g: number; b: number; lastTs: number }>
+    >({});
 
     renderRef.current = state;
     selectCbRef.current = onSelectCandidate;
-    stage0RefsObjRef.current = stage0NodeRefs;
     nodeRefsObjRef.current = stage1NodeRefs;
 
     useEffect(() => {
@@ -75,6 +80,31 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
       const g = cv.getContext('2d', { alpha: true });
       if (!g) return;
 
+      // Subtle 64x64 micro-dither pattern to prevent 8-bit radial gradient banding on dark monitors
+      let ditherPattern: CanvasPattern | null = null;
+      try {
+        const dc = document.createElement('canvas');
+        dc.width = 64;
+        dc.height = 64;
+        const dctx = dc.getContext('2d');
+        if (dctx) {
+          const img = dctx.createImageData(64, 64);
+          let seed = 1337;
+          for (let p = 0; p < img.data.length; p += 4) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            const v = (seed & 1) ? 255 : 0;
+            img.data[p] = v;
+            img.data[p + 1] = v;
+            img.data[p + 2] = v;
+            img.data[p + 3] = 3;
+          }
+          dctx.putImageData(img, 0, 0);
+          ditherPattern = g.createPattern(dc, 'repeat');
+        }
+      } catch {
+        ditherPattern = null;
+      }
+
       let W = window.innerWidth;
       let H = window.innerHeight;
       let DPR = 1;
@@ -107,8 +137,8 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
         SX = Math.max(360, W - cw);
         CY = isStage0
           ? MOB
-            ? H * 0.52
-            : H * 0.53
+            ? H * 0.5
+            : H * 0.48
           : isStage1
             ? MOB
               ? sideEl && sideEl.offsetHeight > 140
@@ -118,12 +148,6 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
             : MOB
               ? H * 0.52
               : H * 0.47;
-        const overlayParent0 = stage0RefsObjRef.current?.current
-          ? Object.values(stage0RefsObjRef.current.current).find(Boolean)?.parentElement
-          : null;
-        if (overlayParent0) {
-          overlayParent0.style.top = MOB && isStage0 ? `${cv.offsetTop}px` : '0px';
-        }
         const overlayParent = nodeRefsObjRef.current?.current
           ? Object.values(nodeRefsObjRef.current.current).find(Boolean)?.parentElement
           : null;
@@ -193,176 +217,81 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           typeof window !== 'undefined' &&
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const isNarrow = W < 700;
-        const cx = (isNarrow ? SX * 0.37 : SX * 0.49) + (mp.x - 0.5) * (prefersReduced ? 0 : 24);
-        const cy = CY + (mp.y - 0.5) * (prefersReduced ? 0 : 16);
-        const R = Math.min(SX, H) * (MOB ? (isNarrow ? 0.175 : 0.19) : 0.148);
         const isScoring = Boolean(s.scoringLoading);
-        const hasUploads = Boolean(s.hasUploadedFiles && s.fileNames.length);
-        const pulseSpeed = isScoring ? 0.0046 : 0.0012;
-        const pulse = prefersReduced ? 0.85 : 0.6 + 0.4 * Math.sin(t * pulseSpeed);
+        const cx =
+          SX * (isNarrow ? 0.28 : 0.455) + (mp.x - 0.5) * (prefersReduced ? 0 : 30);
+        const cy = CY + (mp.y - 0.5) * (prefersReduced ? 0 : 20);
+        const R = Math.min(SX, H) * (MOB ? 0.16 : 0.145);
+        const pulseSpeed = isScoring ? 0.0028 : 0.0012;
+        const animT = prefersReduced ? 0 : t;
+        const pulse = prefersReduced ? 0.78 : 0.6 + 0.4 * Math.sin(animT * pulseSpeed);
 
-        glow(cx, cy, R * (isScoring ? 3.5 : 3.2), B, (isScoring ? 0.46 : 0.34) * pulse);
-        glow(cx, cy, R * 1.85, A, isScoring ? 0.58 : 0.44);
+        glow(cx, cy, R * 3.2, B, (isScoring ? 0.42 : 0.34) * pulse);
+        glow(cx, cy, R * 1.85, A, isScoring ? 0.52 : 0.44);
 
         g.lineWidth = 1;
         g.strokeStyle = A;
-        g.globalAlpha = isScoring ? 0.36 : 0.22;
+        g.globalAlpha = isScoring ? 0.28 : 0.2;
         g.beginPath();
         for (let i = 0; i < 84; i++) {
           const th = (i / 84) * 6.283;
-          const wave = prefersReduced
-            ? 0.25
-            : Math.abs(Math.sin(i * 2.3 + t * (isScoring ? 0.0024 : 0.0007))) * pulse;
-          const l = R * (1.12 + 0.42 * wave);
+          const wave = Math.abs(Math.sin(i * 2.3 + animT * (isScoring ? 0.0016 : 0.0007)));
+          const l = R * (1.12 + 0.42 * wave * pulse);
           g.moveTo(cx + Math.cos(th) * R * 1.03, cy + Math.sin(th) * R * 1.03);
           g.lineTo(cx + Math.cos(th) * l, cy + Math.sin(th) * l);
         }
         g.stroke();
         g.globalAlpha = 1;
 
-        // Deep indigo radial disc fill (94% opacity so stars/sky show faintly through)
-        const discGrad = g.createRadialGradient(
-          cx,
-          cy - R * 0.12,
-          0,
-          cx,
-          cy - R * 0.12,
-          R * 1.24
-        );
-        discGrad.addColorStop(0, '#1d1a46');
-        discGrad.addColorStop(0.62, '#121030');
-        discGrad.addColorStop(1, '#2b2347');
-        g.save();
-        g.globalAlpha = 0.94;
-        g.fillStyle = discGrad;
-        g.beginPath();
-        g.arc(cx, cy, R, 0, Math.PI * 2);
-        g.fill();
+        dot(cx, cy, R, '#04040a');
+        ring(cx, cy, R, A, 1.5, 0.9);
 
-        // Limb glow on top (transparent at 70% -> rgba(232,216,180,.24) at 100%)
-        g.globalAlpha = 1;
-        const limbGrad = g.createRadialGradient(cx, cy, 0, cx, cy, R);
-        limbGrad.addColorStop(0, 'transparent');
-        limbGrad.addColorStop(0.7, 'transparent');
-        limbGrad.addColorStop(1, 'rgba(232, 216, 180, 0.24)');
-        g.fillStyle = limbGrad;
-        g.beginPath();
-        g.arc(cx, cy, R, 0, Math.PI * 2);
-        g.fill();
-
-        // 2px sand gradient rim (#f1e2c0 to #9c8a63)
-        const rimGrad = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-        rimGrad.addColorStop(0, '#f1e2c0');
-        rimGrad.addColorStop(1, '#9c8a63');
-        g.strokeStyle = rimGrad;
-        g.lineWidth = 2;
-        g.globalAlpha = 0.96;
-        g.beginPath();
-        g.arc(cx, cy, R, 0, Math.PI * 2);
-        g.stroke();
-        g.restore();
-
-        if (isScoring) {
-          ring(cx, cy, R * (1.18 + 0.08 * pulse), A, 1, 0.45);
-          txt('Analysing…', cx, cy, {
-            a: 'center',
-            c: '#f1e2c0',
-            f: '300 22px "Fraunces", Georgia, serif',
-          });
-        } else if (hasUploads) {
-          const count = s.fileNames.length;
-          txt(String(count), cx, cy - 11, {
-            a: 'center',
-            c: '#f1e2c0',
-            f: '300 40px "Fraunces", Georgia, serif',
-          });
-          txt(count === 1 ? 'resume ready to read' : 'resumes ready to read', cx, cy + 20, {
-            a: 'center',
-            c: '#b9b2c9',
-            f: '400 12.5px "Instrument Sans", sans-serif',
-          });
-        } else {
-          txt('Add resumes to begin', cx, cy, {
-            a: 'center',
-            c: '#b9b2c9',
-            f: '400 13px "Instrument Sans", sans-serif',
-          });
-        }
-
-        // Subtle ambient dust particles around the disc (no overlapping filenames)
-        const orbitSpeed = isScoring ? 0.00032 : 0.00011;
-        if (!prefersReduced) {
-          for (let i = 0; i < 4; i++) {
-            for (let k = 0; k < 4; k++) {
-              const p = (t * orbitSpeed + k * 0.25 + i * 0.25) % 1;
-              const r = lerp(R * 2.9, R * 1.05, Math.pow(p, 1.4));
-              const a = i * 1.57 + k * 0.7 + p * 3.1;
-              const x = cx + Math.cos(a) * r;
-              const y = cy + Math.sin(a) * r;
-              dot(x, y, 1.8, '#e0cfa6', 0.32 * Math.min(1, p * 3) * (1 - p * 0.3));
+        const files = s.fileNames || [];
+        const visibleFiles = files.slice(0, 8);
+        const orbitSpeed = isScoring ? 0.00042 : 0.00011;
+        visibleFiles.forEach((f, i) => {
+          const count = visibleFiles.length;
+          const dotCount = prefersReduced ? 1 : count > 4 ? 4 : 6;
+          for (let k = 0; k < dotCount; k++) {
+            const p = prefersReduced
+              ? 0.45
+              : (t * orbitSpeed + k * (1 / dotCount) + (count === 1 ? i * 0.25 : i / count)) % 1;
+            const r = lerp(R * (isNarrow ? 2.55 : 3.4), R * 1.02, Math.pow(p, 1.4));
+            const a =
+              count === 1
+                ? i * 1.57 + k * 0.7 + (prefersReduced ? 2.4 : p * 3.4)
+                : 0.95 + (i / count) * 2.85 + k * 0.35 + (prefersReduced ? 0.55 : p * 1.1);
+            const rawX = cx + Math.cos(a) * r;
+            const rawY = cy + Math.sin(a) * r;
+            const padY = MOB ? 18 : 74;
+            const x = Math.max(14, Math.min(SX - 14, rawX));
+            const y = Math.max(padY, Math.min(H - padY, rawY));
+            const fadeOut = isScoring ? Math.max(0.15, 1 - p * 0.75) : 1 - p * 0.3;
+            dot(x, y, 2.2, '#ece6da', Math.min(1, p * 3) * fadeOut);
+            if (k === 0) {
+              const alignRight = x > SX - 170;
+              const labelX = alignRight ? Math.max(12, x - 8) : Math.min(SX - 12, x + 8);
+              const labelAlpha = Math.max(0.2, (0.65 - p * 0.4) * (isScoring ? 0.85 : 1));
+              txt(f, labelX, y, {
+                a: alignRight ? 'right' : 'left',
+                c: `rgba(236,230,218,${labelAlpha.toFixed(2)})`,
+                f: '12px "Instrument Sans", sans-serif',
+              });
             }
           }
-        }
+        });
 
-        // Smooth drift toward disc center when analysing
-        const targetDrift = isScoring ? 1 : 0;
-        intakeDriftRef.current = prefersReduced
-          ? targetDrift
-          : lerp(intakeDriftRef.current, targetDrift, 0.055);
-        const drift = intakeDriftRef.current;
-
-        // Orbiting resume nodes (up to 8 + optional "+N more" pill) avoiding headline & criteria
-        const slotAngles = [2.82, -1.52, 2.28, 1.56, -2.24, 1.92, -1.08, 1.08, 2.55];
-        const slotDistMult = [1.85, 1.84, 1.92, 1.88, 1.98, 2.15, 2.02, 2.02, 2.25];
-        const nodeRefs = stage0RefsObjRef.current?.current;
-        if (nodeRefs) {
-          const keys = Object.keys(nodeRefs)
-            .map(Number)
-            .filter((k) => !Number.isNaN(k))
-            .sort((a, b) => a - b);
-          keys.forEach((slotIdx) => {
-            const el = nodeRefs[slotIdx];
-            if (!el) return;
-            if (slotIdx === keys[0] && el.parentElement) {
-              const targetTop = MOB ? `${cv.offsetTop}px` : '0px';
-              if (el.parentElement.style.top !== targetTop) {
-                el.parentElement.style.top = targetTop;
-              }
-            }
-            const ang = slotAngles[slotIdx % slotAngles.length];
-            const dist = R * slotDistMult[slotIdx % slotDistMult.length];
-            const baseX = cx + Math.cos(ang) * dist;
-            const baseY = cy + Math.sin(ang) * dist;
-            const x = lerp(baseX, cx, drift * 0.88);
-            const y = lerp(baseY, cy, drift * 0.88);
-            const clampedY = MOB
-              ? Math.max(24, Math.min(H - 24, y))
-              : Math.max(76, Math.min(H - 72, y));
-            el.style.transform = `translate3d(${x.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0)`;
-            el.style.opacity = String(Math.max(0, 1 - drift * 1.15));
-
-            const lblEl = el.querySelector('.intake-node-lbl') as HTMLElement | null;
-            if (lblEl) {
-              const lblW = lblEl.offsetWidth || 120;
-              const preferLeft = x < cx;
-              const flipLeft =
-                (preferLeft && x - lblW - 18 >= 10) || (!preferLeft && x + lblW + 18 > SX - 10);
-              lblEl.dataset.side = flipLeft ? 'left' : 'right';
-            }
-          });
-        }
-
-        // Three criteria leader lines, dots, titles & muted subtitles
-        const beams: [string, string, number][] = [
-          ['Meaning of the work', 'Semantic fit to the role', -0.52],
-          ['Skills with proof', 'Evidence quoted from the resume', 0],
-          ['Dates that check out', 'Tenure and timeline checks', 0.52],
+        const beamOuterR = Math.min(R * 2.55, Math.max(R * 1.28, SX - cx - (isNarrow ? 128 : 150)));
+        const beams: [string, number][] = [
+          ['Meaning of the work', -0.52],
+          ['Skills with proof', 0],
+          ['Dates that check out', 0.52],
         ];
-        beams.forEach(([label, sub, th], i) => {
-          const x0 = cx + Math.cos(th) * R * 1.04;
-          const y0 = cy + Math.sin(th) * R * 1.04;
-          const x1 = cx + Math.cos(th) * R * (isNarrow ? 1.55 : 2.15);
-          const y1 = cy + Math.sin(th) * R * (isNarrow ? 1.55 : 2.15);
+        beams.forEach(([label, th], i) => {
+          const x0 = cx + Math.cos(th) * R * 1.05;
+          const y0 = cy + Math.sin(th) * R * 1.05;
+          const x1 = cx + Math.cos(th) * beamOuterR;
+          const y1 = cy + Math.sin(th) * beamOuterR;
           const q = g.createLinearGradient(x0, y0, x1, y1);
           q.addColorStop(0, A);
           q.addColorStop(1, 'transparent');
@@ -373,25 +302,14 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           g.lineTo(x1, y1);
           g.stroke();
 
-          dot(x0, y0, 3, '#f1e2c0', 0.92);
-          if (!prefersReduced) {
-            const u = (t * (isScoring ? 0.00075 : 0.0003) + i * 0.3) % 1;
-            dot(lerp(x0, x1, u), lerp(y0, y1, u), 2.4, '#fff', 1 - u);
-          }
-          const tx = x0 + 16;
-          const ty = isNarrow ? y0 : y0 - 8;
-          txt(label, tx, ty, {
-            c: '#f1e2c0',
+          const u = prefersReduced ? 0.55 : (t * (isScoring ? 0.0007 : 0.0003) + i * 0.3) % 1;
+          dot(lerp(x0, x1, u), lerp(y0, y1, u), 2.5, '#fff', 1 - u);
+          txt(label, x1 + 10, y1, {
+            c: '#ece6da',
             f: isNarrow
-              ? '600 13px "Instrument Sans", sans-serif'
-              : '600 15px "Instrument Sans", sans-serif',
+              ? '11.5px "Instrument Sans", sans-serif'
+              : '13px "Instrument Sans", sans-serif',
           });
-          if (!isNarrow) {
-            txt(sub, tx, y0 + 11, {
-              c: '#b9b2c9',
-              f: '400 12.5px "Instrument Sans", sans-serif',
-            });
-          }
         });
       };
 
@@ -402,24 +320,65 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const cx = SX * 0.5;
         const cy = CY;
-        const M = Math.min(SX * 0.42, H * (MOB ? 0.3 : 0.36));
+        const stageScale = Math.min(1.08, Math.max(0.45, Math.min(SX, H) / 900));
         const radiusForScore = (score: number) => {
-          const scoreFrac = Math.max(0.05, Math.min(0.99, score / 100));
-          return M * (1 - scoreFrac * 0.82) + 18;
+          const rawR = 120 + (ZONES[0] - score) * 4.5;
+          return Math.max(60, Math.min(420, rawR)) * stageScale;
         };
 
+        const animT = prefersReduced ? 0 : t;
         const ms: { x: number; y: number; m: number }[] = [{ x: cx, y: cy, m: 2.5 }];
         const nextPos: Record<number, [number, number]> = {};
+        const nodeStates: Record<string, { score: number; r: number; g: number; b: number }> = {};
 
         s.ranked.forEach((o) => {
-          const r = radiusForScore(o.matchScore);
-          const th = o.index * 1.26 + (t * 0.00007) / (0.4 + r / M);
+          const cid = o.candidate.candidate_id;
+          const targetScore = o.matchScore;
+          const targetZone = getConvergenceZone(targetScore);
+          const [tr, tg, tb] = targetZone.rgb;
+          let st = nodeAnimRef.current[cid];
+          if (!st || prefersReduced) {
+            st = { score: targetScore, r: tr, g: tg, b: tb, lastTs: t };
+            nodeAnimRef.current[cid] = st;
+          } else {
+            const dt = Math.max(0, Math.min(60, t - st.lastTs));
+            st.lastTs = t;
+            const ease = 1 - Math.exp(-dt / 105);
+            st.score += (targetScore - st.score) * ease;
+            st.r += (tr - st.r) * ease;
+            st.g += (tg - st.g) * ease;
+            st.b += (tb - st.b) * ease;
+          }
+          nodeStates[cid] = { score: st.score, r: st.r, g: st.g, b: st.b };
+
+          const r = radiusForScore(st.score);
+          const th = o.index * 1.26 + (animT * 0.00007) / (0.4 + r / (420 * stageScale));
           const p: [number, number] = [cx + Math.cos(th) * r, cy + Math.sin(th) * r];
           nextPos[o.index] = p;
-          ms.push({ x: p[0], y: p[1], m: Math.max(0.45, o.matchScore / 70) });
+          ms.push({ x: p[0], y: p[1], m: Math.max(0.45, st.score / 70) });
         });
         nodePosRef.current = nextPos;
         ms.push({ x: mp.x * W, y: mp.y * H, m: 1.05 });
+
+        // 1) Smooth shaded continuous background behind grid, rings, and nodes
+        const bgR = 430 * stageScale;
+        const shadeGrad = g.createRadialGradient(cx, cy, 0, cx, cy, bgR);
+        shadeGrad.addColorStop(0, 'rgba(138, 245, 224, 0.34)');
+        shadeGrad.addColorStop(0.28, 'rgba(111, 221, 208, 0.22)');
+        shadeGrad.addColorStop(0.52, 'rgba(95, 188, 210, 0.15)');
+        shadeGrad.addColorStop(0.76, 'rgba(106, 147, 210, 0.09)');
+        shadeGrad.addColorStop(1, 'rgba(138, 130, 210, 0)');
+        g.save();
+        g.fillStyle = shadeGrad;
+        g.beginPath();
+        g.arc(cx, cy, bgR, 0, Math.PI * 2);
+        g.fill();
+        if (ditherPattern) {
+          g.clip();
+          g.fillStyle = ditherPattern;
+          g.fillRect(cx - bgR, cy - bgR, bgR * 2, bgR * 2);
+        }
+        g.restore();
 
         const warp = (x: number, y: number): [number, number] => {
           let dx = 0;
@@ -463,32 +422,49 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
         }
         g.globalAlpha = 1;
 
-        // Concentric score rings centred on "The role" with slow 6s opacity pulse (.75..1)
-        const ringPulse = prefersReduced ? 1 : 0.875 + 0.125 * Math.sin((t / 6000) * Math.PI * 2);
-        const scoreRings = [
-          { score: 80, label: '80 · strong fit', alpha: 0.6, width: 1.45, dashed: false },
-          { score: 60, label: '60 · possible', alpha: 0.5, width: 1.35, dashed: false },
-          { score: 40, label: '40 · weak', alpha: 0.4, width: 1.25, dashed: false },
-          { score: 20, label: '20', alpha: 0.3, width: 1.2, dashed: true },
-        ];
-        scoreRings.forEach((sr) => {
-          const r = radiusForScore(sr.score);
+        const heroEl = document.querySelector('.stage:has(.conv-float-bar) .hero');
+        const heroRect = heroEl ? heroEl.getBoundingClientRect() : null;
+
+        const drawSpacedText = (label: string, sx: number, sy: number, color: string, alpha: number) => {
           g.save();
-          g.strokeStyle = '#7fd1c7';
-          g.lineWidth = sr.width;
-          g.globalAlpha = sr.alpha * ringPulse;
-          if (sr.dashed) g.setLineDash([3, 7]);
+          g.font = '500 11.5px "Instrument Sans", sans-serif';
+          g.fillStyle = color;
+          g.globalAlpha = alpha;
+          g.textAlign = 'left';
+          g.textBaseline = 'middle';
+          const spacing = 11.5 * 0.04;
+          let cursorX = sx;
+          for (let ci = 0; ci < label.length; ci++) {
+            const ch = label[ci];
+            g.fillText(ch, cursorX, sy);
+            cursorX += g.measureText(ch).width + spacing;
+          }
+          g.restore();
+        };
+
+        // 2) Four dotted concentric rings + uppercase zone labels just inside each ring
+        const ringPulse = prefersReduced ? 1 : 0.875 + 0.125 * Math.sin((t / 6000) * Math.PI * 2);
+        CONVERGENCE_ZONES.forEach((zone) => {
+          const r = radiusForScore(zone.cutoff);
+          g.save();
+          g.strokeStyle = zone.color;
+          g.lineWidth = 2;
+          g.lineCap = 'round';
+          g.globalAlpha = zone.ringAlpha * ringPulse;
+          g.setLineDash([0.1, 8]);
           g.beginPath();
           g.arc(cx, cy, r, 0, Math.PI * 2);
           g.stroke();
-          g.setLineDash([]);
-          g.globalAlpha = Math.min(1, (sr.alpha + 0.28) * ringPulse);
-          txt(sr.label, cx + 8, cy - r - 8, {
-            a: 'left',
-            c: '#8fe0d6',
-            f: '500 11px "Instrument Sans", sans-serif',
-          });
           g.restore();
+
+          const ly = cy - r + 14;
+          if (ly >= 18) {
+            let lx = cx + 20;
+            if (heroRect && ly >= heroRect.top - 10 && ly <= heroRect.bottom + 14 && lx < heroRect.right + 16) {
+              lx = Math.min(SX - 130, Math.max(lx, heroRect.right + 18));
+            }
+            drawSpacedText(zone.label, lx, ly, zone.color, Math.min(1, (zone.ringAlpha + 0.16) * ringPulse));
+          }
         });
 
         glow(mp.x * W, mp.y * H, 38, B, 0.32);
@@ -520,20 +496,24 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           const [x, y] = pos;
           const on = s.selectedIndex !== null && o.index === s.selectedIndex;
           const isMulti = multiSet.has(o.index);
+          const nst = nodeStates[o.candidate.candidate_id];
+          const zoneRgb = nst
+            ? `rgb(${Math.round(nst.r)}, ${Math.round(nst.g)}, ${Math.round(nst.b)})`
+            : getConvergenceZone(o.matchScore).color;
 
           if (on) {
             const haloScale = prefersReduced
               ? 1
-              : 1 + 0.18 * Math.sin((t / 4000) * Math.PI * 2);
-            glow(x, y, 28 * haloScale, '#7fd1c7', 0.68);
-            ring(x, y, 8, '#7fd1c7', 1.5, 0.88);
-            dot(x, y, 4.5, '#ffffff');
+              : 1 + 0.1 * Math.sin((t / 4000) * Math.PI * 2);
+            dot(x, y, 26 * haloScale, zoneRgb, 0.16);
+            ring(x, y, 8, '#bdf3ea', 1.5, 0.92);
+            dot(x, y, 4.6, '#ffffff');
           } else {
-            glow(x, y, 16, '#f6efe2', 0.28);
+            dot(x, y, 13, zoneRgb, 0.12);
             if (isMulti) {
-              ring(x, y, 7.5, '#f2c9a0', 1.2, 0.72);
+              ring(x, y, 8, '#f2c9a0', 1.2, 0.72);
             }
-            dot(x, y, 3.8, '#f4ede1', 0.94);
+            dot(x, y, 5, zoneRgb, 0.96);
           }
 
           // Position accessible overlay button + flip label left on left half so it never clips
@@ -645,66 +625,6 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
         }
       };
 
-      const drawStage3 = (t: number, s: CanvasRenderState) => {
-        const [A, B] = STAGE_PALETTES[3];
-        const T = MOB ? H * 0.16 : H * 0.25;
-        const SP = MOB ? H * 0.72 : H * 0.78;
-        const kScale = MOB ? H * 0.0018 : H * 0.0026;
-        const Z = 22;
-        const X = 76;
-        const sy = T + SP * 0.52 - ((s.threshold - 50) / 45) * SP * 0.42;
-
-        glow(W * 0.44, sy, Math.min(W, H) * 0.48, A, 0.52);
-        dot(W * 0.44, sy, Math.min(W, H) * 0.042, '#f6dcc0');
-
-        const X_ = (x: number) => -W * 0.04 + x * W * 1.08 + Math.sin(t * 0.0003) * W * 0.018;
-        const Y_ = (z: number, v: number) => T + z * SP - v * kScale * (0.75 + 0.25 * z);
-        const field = (x: number, z: number) => {
-          let v = 6 + 3 * Math.sin(x * 9 + z * 6 + t * 0.0004);
-          for (let i = 0; i < s.ranked.length; i++) {
-            const r = s.ranked[i];
-            const c = r.candidate;
-            const sc = 0.45 * r.matchScore + 0.35 * c.interviewScore + 0.2 * c.visualScore;
-            const dx = x - c.x;
-            const dz = (z - c.z) * 0.8;
-            v += (sc - 6) * Math.exp(-(dx * dx + dz * dz) / 0.021);
-          }
-          return v;
-        };
-
-        for (let j = 0; j < Z; j++) {
-          const z = j / (Z - 1);
-          const pts: [number, number, number][] = [];
-          for (let i = 0; i <= X; i++) {
-            const x = i / X;
-            const v = field(x, z);
-            pts.push([X_(x), Y_(z, v), v]);
-          }
-          g.beginPath();
-          g.moveTo(0, H);
-          g.lineTo(pts[0][0], pts[0][1]);
-          for (let i = 1; i <= X; i++) g.lineTo(pts[i][0], pts[i][1]);
-          g.lineTo(W, H);
-          g.closePath();
-          g.fillStyle = '#0b0710';
-          g.fill();
-
-          g.lineWidth = 1.2;
-          for (let i = 0; i < X; i++) {
-            const a = pts[i];
-            const b = pts[i + 1];
-            const hi = (a[2] + b[2]) * 0.5 >= s.threshold;
-            g.strokeStyle = hi ? A : B;
-            g.globalAlpha = hi ? 0.92 : 0.22 + z * 0.3;
-            g.beginPath();
-            g.moveTo(a[0], a[1]);
-            g.lineTo(b[0], b[1]);
-            g.stroke();
-          }
-        }
-        g.globalAlpha = 1;
-      };
-
       let raf = 0;
       const frame = (t: number) => {
         if (!document.hidden) {
@@ -712,11 +632,16 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           mp.y += (mp.ty - mp.y) * 0.06;
           g.clearRect(0, 0, W, H);
           const s = renderRef.current;
+          const starsReduced =
+            typeof window !== 'undefined' &&
+            window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+          const starT = starsReduced ? 0 : t;
           if (s.stage !== 3) {
             stars.forEach((stItem) =>
               dot(
-                stItem.x * W + (mp.x - 0.5) * stItem.r * 22,
-                ((stItem.y + t * stItem.s) % 1) * H + (mp.y - 0.5) * stItem.r * 14,
+                stItem.x * W + (mp.x - 0.5) * stItem.r * 22 * (starsReduced ? 0 : 1),
+                ((stItem.y + starT * stItem.s) % 1) * H +
+                (mp.y - 0.5) * stItem.r * 14 * (starsReduced ? 0 : 1),
                 stItem.r,
                 '#ece6da',
                 stItem.a * (s.stage === 2 ? 0.6 : 1)
@@ -726,7 +651,7 @@ export const NocturneCanvas: React.FC<NocturneCanvasProps> = React.memo(
           if (s.stage === 0) drawStage0(t, s);
           else if (s.stage === 1) drawStage1(t, s);
           else if (s.stage === 2) drawStage2(t, s);
-          else drawStage3(t, s);
+          // Stage 3 Verdict renders its interactive ridge terrain inside VerdictRidgeChart.tsx
         }
         raf = requestAnimationFrame(frame);
       };

@@ -43,6 +43,60 @@ export const SAMPLE_FILES: readonly string[] = [
 export const DEFAULT_JOB_TEXT =
   'Staff ML & Backend Engineer requiring Python, FastAPI, PyTorch, Kubernetes, and production RAG experience (4+ years).';
 
+// Single adjustable threshold array driving Convergence rings, shading, and node zones
+export const ZONES = [75, 55, 35, 15] as const;
+
+export interface ConvergenceZoneMeta {
+  cutoff: number;
+  label: string;
+  fitText: string;
+  color: string;
+  rgb: readonly [number, number, number];
+  ringAlpha: number;
+}
+
+export const CONVERGENCE_ZONES: readonly ConvergenceZoneMeta[] = [
+  {
+    cutoff: ZONES[0],
+    label: `STRONG FIT · ${ZONES[0]}+`,
+    fitText: 'strong fit',
+    color: '#aef4e6',
+    rgb: [174, 244, 230],
+    ringAlpha: 0.8,
+  },
+  {
+    cutoff: ZONES[1],
+    label: `GOOD · ${ZONES[1]} to ${ZONES[0]}`,
+    fitText: 'good fit',
+    color: '#94e0d6',
+    rgb: [148, 224, 214],
+    ringAlpha: 0.7,
+  },
+  {
+    cutoff: ZONES[2],
+    label: `POSSIBLE · ${ZONES[2]} to ${ZONES[1]}`,
+    fitText: 'possible fit',
+    color: '#86cbd8',
+    rgb: [134, 203, 216],
+    ringAlpha: 0.6,
+  },
+  {
+    cutoff: ZONES[3],
+    label: `WEAK · ${ZONES[3]} to ${ZONES[2]}`,
+    fitText: 'weak fit',
+    color: '#7db2d4',
+    rgb: [125, 178, 212],
+    ringAlpha: 0.5,
+  },
+];
+
+export function getConvergenceZone(score: number): ConvergenceZoneMeta {
+  if (score >= ZONES[0]) return CONVERGENCE_ZONES[0];
+  if (score >= ZONES[1]) return CONVERGENCE_ZONES[1];
+  if (score >= ZONES[2]) return CONVERGENCE_ZONES[2];
+  return CONVERGENCE_ZONES[3];
+}
+
 export const DEFAULT_QUESTION =
   'How did you keep response times under 20 ms when part of the system failed?';
 

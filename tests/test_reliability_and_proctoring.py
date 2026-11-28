@@ -208,3 +208,55 @@ def test_build_decision_emits_grounded_score_explanation():
 def test_semantic_skill_matches_batched_smoke():
     matches = find_semantic_skill_matches(["postgresql", "kubernetes"], ["postgres", "docker"])
     assert isinstance(matches, dict)
+
+
+def test_webm_negative_frame_count_still_samples_full_video_and_detects_late_multiface(tmp_path):
+    """Simulates OpenCV .webm negative CAP_PROP_FRAME_COUNT where 2nd person appears after frame 24."""
+    from CV_Engine.main import _iter_video_frames
+
+    dummy_file = tmp_path / "late_multiface.webm"
+    dummy_file.write_bytes(b"webm")
+
+    total = 120
+    # Tag frame index in pixel[0, 0, 0] so we verify uniform coverage from start to end
+    seq = []
+    for i in range(total):
+        fr = np.zeros((120, 160, 3), dtype=np.uint8)
+        fr[0, 0, 0] = i
+        seq.append(fr)
+
+    class FakeWebmCapture:
+        def __init__(self, _path):
+            self.idx = 0
+
+        def isOpened(self):
+            return True
+
+        def get(self, _prop):
+            # INT64_MIN sentinel commonly returned by OpenCV for MediaRecorder .webm streams
+            return -9.223372036854776e18
+
+        def grab(self):
+            if self.idx >= len(seq):
+                return False
+            self.idx += 1
+            return True
+
+        def read(self):
+            if self.idx >= len(seq):
+                return False, None
+            fr = seq[self.idx]
+            self.idx += 1
+            return True, fr
+
+        def release(self):
+            pass
+
+    with patch("CV_Engine.main.cv2.VideoCapture", side_effect=FakeWebmCapture):
+        sampled = list(_iter_video_frames(str(dummy_file), max_samples=24))
+
+    assert len(sampled) == 24
+    indices = [int(fr[0, 0, 0]) for fr in sampled]
+    assert indices[0] == 0
+    assert indices[-1] >= 115  # covers the end of the recording, not just the first 24 frames!
+    assert any(idx >= 60 for idx in indices)

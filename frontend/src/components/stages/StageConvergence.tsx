@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getConvergenceZone } from '../../data/samples';
 import {
   CandidateRecord,
   CompetencyEvaluation,
@@ -770,6 +771,7 @@ export const StageConvergence: React.FC<StageConvergenceProps> = ({
           const isMulti = multiSelectedIndices.includes(o.index);
           const readableName = getDisplayName(o.candidate, rankIdx);
           const scoreInt = Math.round(o.matchScore);
+          const zone = getConvergenceZone(o.matchScore);
 
           return (
             <button
@@ -779,7 +781,8 @@ export const StageConvergence: React.FC<StageConvergenceProps> = ({
               }}
               type="button"
               className={`conv-node-btn ${isSelected ? 'selected' : ''} ${isMulti ? 'multi' : ''}`}
-              aria-label={`Rank ${rankIdx + 1}, ${readableName}, score ${scoreInt}`}
+              style={{ ['--node-zone-color' as string]: zone.color }}
+              aria-label={`Rank ${rankIdx + 1}, ${readableName}, score ${scoreInt}, ${zone.fitText}`}
               aria-pressed={isSelected}
               onKeyDown={(e) => handleNodeKeyDown(e, rankIdx)}
               onClick={(e) => {

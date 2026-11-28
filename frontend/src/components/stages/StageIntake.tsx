@@ -81,7 +81,7 @@ export const StageIntake: React.FC<StageIntakeProps> = ({
   loading,
   error,
   parseFailures,
-  nodeRefs,
+  nodeRefs: _nodeRefs,
   onFilesChange,
   onJobTextChange,
   onScoreResumes,
@@ -188,49 +188,8 @@ export const StageIntake: React.FC<StageIntakeProps> = ({
         ? 'Add a job description to analyze'
         : undefined;
 
-  const orbitFiles = files.slice(0, 8);
-  const extraCount = Math.max(0, files.length - 8);
-
   return (
     <>
-      {/* Orbiting Resume Nodes synced around the eclipse */}
-      <div
-        className={`intake-nodes-layer ${loading ? 'analysing' : ''}`}
-        aria-hidden="true"
-      >
-        {orbitFiles.map((f, idx) => (
-          <div
-            key={`${f.name}-${f.size}`}
-            ref={(el) => {
-              if (nodeRefs) nodeRefs.current[idx] = el;
-            }}
-            className="intake-node-anchor"
-          >
-            <div
-              className="intake-node-float"
-              style={{ animationDelay: `${(idx % 4) * -1.4}s` }}
-            >
-              <span className="intake-node-dot" />
-              <span className="intake-node-lbl">{readableNames[idx]}</span>
-            </div>
-          </div>
-        ))}
-        {extraCount > 0 && (
-          <div
-            key="intake-extra-more"
-            ref={(el) => {
-              if (nodeRefs) nodeRefs.current[8] = el;
-            }}
-            className="intake-node-anchor"
-          >
-            <div className="intake-node-float" style={{ animationDelay: '-2.2s' }}>
-              <span className="intake-node-dot" />
-              <span className="intake-node-lbl intake-node-more">+{extraCount} more</span>
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Bottom-left informational step pills */}
       <div className="intake-steps-pills" aria-label="Workflow steps">
         <span className="intake-step-pill active">1 · Upload</span>
