@@ -128,3 +128,95 @@ def test_recruiter_auth_signup_login_and_me(tmp_path, monkeypatch):
     r_me = client.get("/auth/me", headers={"Authorization": f"Bearer {tok2}"})
     assert r_me.status_code == 200
     assert r_me.json()["user"]["name"] == "Pranjal"
+
+    # 5. Forgot password -> reset password -> login with new password (mock mail off so dev code previews locally)
+    monkeypatch.setattr(
+        "Backend.main.send_transactional_email",
+        lambda **kwargs: {"sent": False, "provider": "none", "error": None},
+    )
+    r_fp = client.post("/auth/forgot-password", json={"email": "hirevision1803@gmail.com"})
+    assert r_fp.status_code == 200
+    d_fp = r_fp.json()
+    assert d_fp["challenge_token"]
+    assert d_fp["dev_preview_code"]
+
+    r_rp = client.post(
+        "/auth/reset-password",
+        json={
+            "email": "hirevision1803@gmail.com",
+            "code": d_fp["dev_preview_code"],
+            "challenge_token": d_fp["challenge_token"],
+            "new_password": "newsecret456",
+        },
+    )
+    assert r_rp.status_code == 200
+    assert r_rp.json()["token"]
+
+    r_new_li = client.post("/auth/login", json={"email": "hirevision1803@gmail.com", "password": "newsecret456"})
+    assert r_new_li.status_code == 200
+
+
+def test_demo_interviews_seed_and_invite_notes_persistence(tmp_path, monkeypatch):
+    store = JobStore(db_path=tmp_path / "test_demo_seed.db")
+    monkeypatch.setattr(job_service, "store", store)
+    client = TestClient(app)
+
+    seeded = store.seed_demo_interviews_if_empty()
+    assert seeded == 4
+    r_all = client.get("/interviews/all")
+    assert r_all.status_code == 200
+    assert len(r_all.json()["interviews"]) == 4
+
+    r_inv = client.post(
+        "/interviews/invite",
+        json={
+            "candidate_id": "cand_note_1",
+            "candidate_name": "Test Notes Candidate",
+            "role_title": "Backend Engineer",
+            "jd_text": "Python and FastAPI",
+            "recruiter_notes": "Check Redis concurrency depth.",
+            "convergence_action": "shortlist",
+        },
+    )
+    assert r_inv.status_code == 200
+    tok = r_inv.json()["token"]
+    saved = store.get_interview_by_token(tok)
+    assert saved["recruiter_notes"] == "Check Redis concurrency depth."
+    assert saved["recruiter_decision"] == "shortlist"
+    assert saved["nlp_snapshot"]["convergence_notes"] == "Check Redis concurrency depth."
+
+
+def test_apps_script_webhook_email_delivery(monkeypatch):
+    from Backend.email_sender import send_transactional_email
+
+    captured = {}
+
+    class FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.text = str(body)
+
+        def json(self):
+            return self._body
+
+    def fake_post(url, json=None, headers=None, follow_redirects=False, timeout=0):
+        captured["url"] = url
+        captured["json"] = json
+        captured["follow_redirects"] = follow_redirects
+        return FakeResp(200, {"ok": True})
+
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://script.google.com/macros/s/fake/exec")
+    monkeypatch.setenv("MAIL_WEBHOOK_SECRET", "top_secret_123")
+    monkeypatch.setattr("Backend.email_sender.httpx.post", fake_post)
+
+    res = send_transactional_email(
+        to_email="candidate@example.com",
+        subject="Interview Invite",
+        body_text="Open link",
+        html_body="<p>Open link</p>",
+    )
+    assert res == {"sent": True, "provider": "apps_script_webhook", "error": None}
+    assert captured["follow_redirects"] is True
+    assert captured["json"]["secret"] == "top_secret_123"
+    assert captured["json"]["to"] == "candidate@example.com"

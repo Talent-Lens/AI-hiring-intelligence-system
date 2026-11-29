@@ -203,6 +203,59 @@ export async function fetchCurrentUser(token: string): Promise<AuthUser | null> 
   return data.user || null;
 }
 
+export async function requestPasswordReset(email: string): Promise<{
+  status: string;
+  challenge_token?: string | null;
+  email_sent?: boolean;
+  message?: string;
+  dev_preview_code?: string;
+  email_error?: string;
+}> {
+  const res = await fetch('/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim().toLowerCase() }),
+  });
+  const data = await readJsonSafe<{
+    status?: string;
+    challenge_token?: string | null;
+    email_sent?: boolean;
+    message?: string;
+    dev_preview_code?: string;
+    email_error?: string;
+    error?: string;
+  }>(res);
+  if (!res.ok || data.error) {
+    throw new Error(data.error || `Failed to initiate password reset (${res.status})`);
+  }
+  return {
+    status: data.status || 'ok',
+    challenge_token: data.challenge_token,
+    email_sent: data.email_sent,
+    message: data.message,
+    dev_preview_code: data.dev_preview_code,
+    email_error: data.email_error,
+  };
+}
+
+export async function confirmPasswordReset(payload: {
+  email: string;
+  code: string;
+  challenge_token: string;
+  new_password: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  const res = await fetch('/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{ token?: string; user?: AuthUser; error?: string }>(res);
+  if (!res.ok || !data.token || !data.user) {
+    throw new Error(data.error || `Password reset failed (${res.status})`);
+  }
+  return { token: data.token, user: data.user };
+}
+
 export async function scoreResumes(
   files: File[],
   jobText: string
@@ -285,6 +338,8 @@ export async function createInterviewInvite(payload: {
   role_title: string;
   jd_text: string;
   nlp_result?: Record<string, unknown>;
+  recruiter_notes?: string;
+  convergence_action?: string;
   base_url?: string;
 }): Promise<InviteResult> {
   const res = await fetch('/interviews/invite', {

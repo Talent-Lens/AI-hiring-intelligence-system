@@ -1555,6 +1555,7 @@ export const StageConvergence: React.FC<StageConvergenceProps> = ({
                 const isMulti = multiSelectedIndices.includes(o.index);
                 const isSelected = selectedIndex === o.index;
                 const candTier = (cand.tier || 'hold').toLowerCase();
+                const savedAct = candidateActions[cand.candidate_id]?.action || 'pending';
                 const labelName = getDisplayName(cand, rankPos);
                 return (
                   <div
@@ -1578,6 +1579,15 @@ export const StageConvergence: React.FC<StageConvergenceProps> = ({
                       <span className="conv-all-name">
                         {rankPos + 1}. {labelName}
                       </span>
+                      {savedAct === 'shortlist' && (
+                        <span className="conv-act-chip shortlist">Shortlisted</span>
+                      )}
+                      {savedAct === 'reject' && (
+                        <span className="conv-act-chip reject">Rejected</span>
+                      )}
+                      {savedAct === 'hold' && (
+                        <span className="conv-act-chip hold">Hold</span>
+                      )}
                       <span className={getTierBadgeClass(candTier)}>
                         {candTier.replace('_', ' ')}
                       </span>
@@ -1595,6 +1605,20 @@ export const StageConvergence: React.FC<StageConvergenceProps> = ({
                   : 'Shift+click nodes or check boxes for batch'}
               </span>
               <div className="dock-actions">
+                {(() => {
+                  const shortlistedIdxs = ranked
+                    .filter((item) => candidateActions[item.candidate.candidate_id]?.action === 'shortlist')
+                    .map((item) => item.index);
+                  return shortlistedIdxs.length > 0 ? (
+                    <button
+                      type="button"
+                      className="btn pill conv-mini-btn"
+                      onClick={() => onOpenInvite(shortlistedIdxs)}
+                    >
+                      Invite shortlisted ({shortlistedIdxs.length})
+                    </button>
+                  ) : null;
+                })()}
                 <button
                   type="button"
                   className="btn pill conv-mini-btn"

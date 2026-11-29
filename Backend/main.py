@@ -20,8 +20,20 @@ from CV_Engine.interview_evaluator import (
     evaluate_spoken_answer,
     calculate_multifactor_verdict
 )
-from Backend.email_sender import build_invite_email_text, build_invite_email_html, send_interview_invite_email
-from Backend.auth import hash_password, verify_password, create_access_token, verify_access_token
+from Backend.email_sender import (
+    build_invite_email_text,
+    build_invite_email_html,
+    send_interview_invite_email,
+    send_transactional_email,
+)
+from Backend.auth import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    verify_access_token,
+    create_password_reset_challenge,
+    verify_password_reset_challenge,
+)
 from main import process_resumes
 from NLP_Engine.jobs.job_service import JobService
 import uuid
@@ -152,6 +164,90 @@ async def auth_me_endpoint(request: Request):
             "email": payload["email"],
             "company": payload.get("company", ""),
         }
+    }
+
+
+@app.post("/auth/forgot-password")
+async def auth_forgot_password_endpoint(request: Request):
+    data = await request.json()
+    email = str(data.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return JSONResponse(status_code=400, content={"error": "Please enter a valid work email address."})
+
+    user = job_service.store.get_user_by_email(email)
+    if not user:
+        return {
+            "status": "ok",
+            "email_sent": False,
+            "challenge_token": None,
+            "message": "If an account exists for that email, reset instructions have been processed.",
+        }
+
+    code = f"{random.SystemRandom().randint(0, 999999):06d}"
+    challenge_token = create_password_reset_challenge(email=email, code=code)
+    email_res = send_transactional_email(
+        to_email=email,
+        subject="HireVision Password Reset Code",
+        body_text=(
+            f"Hello {user.get('name') or 'Recruiter'},\n\n"
+            f"Your HireVision password reset verification code is: {code}\n"
+            f"This code expires in 15 minutes.\n\n"
+            "If you did not request this, you can safely ignore this email."
+        ),
+        html_body=(
+            f"<p>Hello {user.get('name') or 'Recruiter'},</p>"
+            f"<p>Your HireVision password reset code is:</p>"
+            f"<p style='font-size:24px;font-weight:bold;letter-spacing:4px;'>{code}</p>"
+            "<p>This code expires in 15 minutes.</p>"
+        ),
+    )
+
+    client_host = (request.client.host if request.client else "") or ""
+    is_local = client_host in ("127.0.0.1", "::1", "localhost", "testclient")
+    resp: dict = {
+        "status": "ok",
+        "challenge_token": challenge_token,
+        "email_sent": bool(email_res.get("sent")),
+        "email_provider": email_res.get("provider", "none"),
+    }
+    if email_res.get("sent"):
+        resp["message"] = f"Verification code sent to {email}."
+    elif is_local:
+        resp["dev_preview_code"] = code
+        resp["message"] = "Local mode (email provider not configured): use the verification code shown below."
+    else:
+        resp["email_error"] = email_res.get("error")
+        resp["message"] = "Email delivery is not configured on this server (set RESEND_API_KEY or BREVO_API_KEY in Space Secrets)."
+    return resp
+
+
+@app.post("/auth/reset-password")
+async def auth_reset_password_endpoint(request: Request):
+    data = await request.json()
+    email = str(data.get("email") or "").strip().lower()
+    code = str(data.get("code") or "").strip()
+    challenge_token = str(data.get("challenge_token") or "").strip()
+    new_password = str(data.get("new_password") or "")
+
+    if not email or not code or not challenge_token:
+        return JSONResponse(status_code=400, content={"error": "Email, verification code, and reset session are required."})
+    if len(new_password) < 6:
+        return JSONResponse(status_code=400, content={"error": "New password must be at least 6 characters."})
+
+    if not verify_password_reset_challenge(challenge_token, email, code):
+        return JSONResponse(status_code=400, content={"error": "Invalid or expired verification code."})
+
+    user = job_service.store.get_user_by_email(email)
+    if not user:
+        return JSONResponse(status_code=404, content={"error": "Account not found."})
+
+    pw_hash, salt = hash_password(new_password)
+    updated = job_service.store.update_user_password(email, pw_hash, salt) or user
+    token = create_access_token(updated)
+    return {
+        "status": "reset",
+        "token": token,
+        "user": {"id": updated["id"], "name": updated["name"], "email": updated["email"], "company": updated.get("company", "")},
     }
 
 # Mount static files
@@ -329,7 +425,8 @@ async def analyze_video_interview_endpoint(request: Request):
         is_written_mode=is_written_mode,
         nlp_tier=nlp_tier,
         nlp_confidence_label=nlp_confidence_label,
-        score_source=score_source
+        score_source=score_source,
+        cv_metrics=cv_results,
     )
 
     return {
@@ -555,6 +652,8 @@ async def create_interview_invite_endpoint(request: Request):
     base_url = str(data.get("base_url") or str(request.base_url).rstrip("/")).rstrip("/")
     invite_url = f"{base_url}/?interview={token}"
 
+    recruiter_notes = str(data.get("recruiter_notes") or nlp_result.get("convergence_notes") or "").strip()
+    convergence_action = str(data.get("convergence_action") or nlp_result.get("convergence_action") or "").strip()
     nlp_snapshot = {
         "fit_score": nlp_result.get("fit_score"),
         "final_score": nlp_result.get("final_score"),
@@ -564,6 +663,8 @@ async def create_interview_invite_endpoint(request: Request):
         "total_experience": nlp_result.get("total_experience"),
         "strengths": (decision_dict or {}).get("strengths", []),
         "concerns": (decision_dict or {}).get("concerns", []),
+        "convergence_notes": recruiter_notes,
+        "convergence_action": convergence_action,
     }
 
     job_service.store.create_interview(
@@ -577,6 +678,8 @@ async def create_interview_invite_endpoint(request: Request):
         questions=questions,
         deadline_iso=deadline_iso,
         nlp_snapshot=nlp_snapshot,
+        recruiter_decision="shortlist" if convergence_action == "shortlist" else None,
+        recruiter_notes=recruiter_notes or None,
     )
 
     email_body = build_invite_email_text(
@@ -617,6 +720,13 @@ async def create_interview_invite_endpoint(request: Request):
 async def list_all_interviews_endpoint():
     items = job_service.store.list_all_interviews(limit=50)
     return {"interviews": items}
+
+
+@app.post("/interviews/seed-demo")
+async def seed_demo_interviews_endpoint():
+    inserted = job_service.store.seed_demo_interviews_if_empty(force=True)
+    items = job_service.store.list_all_interviews(limit=50)
+    return {"seeded": inserted, "interviews": items}
 
 
 @app.get("/interviews/job/{job_id}")
@@ -713,9 +823,9 @@ def _process_interview_submission(
 
     if is_written_mode or not cv_results_list:
         agg_cv = {
-            "eye_contact_score": None if is_written_mode else 83.5,
-            "head_posture_score": None if is_written_mode else 86.0,
-            "confidence_score": 85.0 if is_written_mode else 84.25,
+            "eye_contact_score": None if is_written_mode else 0.0,
+            "head_posture_score": None if is_written_mode else 0.0,
+            "confidence_score": 85.0 if is_written_mode else 0.0,
             "face_presence_pct": None if is_written_mode else 0.0,
             "multi_face_detected": False,
             "integrity_status": "VERIFIED" if is_written_mode else "REVIEW_RECOMMENDED",

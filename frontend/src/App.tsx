@@ -34,6 +34,7 @@ import { StageVerdict } from './components/stages/StageVerdict';
 import {
   AuthModal,
   DossierModal,
+  HowItWorksModal,
   InviteModal,
   ReviewModal,
 } from './components/modals/Modals';
@@ -63,12 +64,19 @@ export const App: React.FC = () => {
     DEFAULT_COMPONENT_WEIGHTS
   );
   const [weightsOpen, setWeightsOpen] = useState(false);
-  const [threshold, setThreshold] = useState(78);
+  const [threshold, setThreshold] = useState(70);
   const [compareTop2, setCompareTop2] = useState(false);
   const [blindMode, setBlindMode] = useState(false);
   const [candidateActions, setCandidateActions] = useState<
     Record<string, RecruiterDecisionState>
-  >({});
+  >(() => {
+    try {
+      const saved = localStorage.getItem('hv_convergence_actions_v1');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const [files, setFiles] = useState<File[]>([]);
   const [jobText, setJobText] = useState('');
@@ -88,6 +96,7 @@ export const App: React.FC = () => {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteIndices, setInviteIndices] = useState<number[] | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [howItWorksOpen, setHowItWorksOpen] = useState(false);
   const [storedInterviews, setStoredInterviews] = useState<StoredInterviewSummary[]>([]);
   const [selectedInterviewToken, setSelectedInterviewToken] = useState<string | null>(null);
   const [interviewsRefreshing, setInterviewsRefreshing] = useState(false);
@@ -371,7 +380,15 @@ export const App: React.FC = () => {
 
   const handleSaveDecision = useCallback(
     (candidateId: string, decision: RecruiterDecisionState) => {
-      setCandidateActions((prev) => ({ ...prev, [candidateId]: decision }));
+      setCandidateActions((prev) => {
+        const next = { ...prev, [candidateId]: decision };
+        try {
+          localStorage.setItem('hv_convergence_actions_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
     },
     []
   );
@@ -390,6 +407,11 @@ export const App: React.FC = () => {
             };
           }
         });
+        try {
+          localStorage.setItem('hv_convergence_actions_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
         return next;
       });
     },
@@ -416,7 +438,6 @@ export const App: React.FC = () => {
       setCandidates(res.candidates);
       setSelectedIndex(null);
       setMultiSelectedIndices([]);
-      setCandidateActions({});
       setIsLivePool(true);
       setPoolSummary(res.pool || null);
       setParseFailures(res.parseFailures || []);
@@ -639,6 +660,16 @@ export const App: React.FC = () => {
                 type="button"
                 className="btn pill"
                 style={{ padding: '7px 14px', fontSize: 12.5 }}
+                onClick={() => setHowItWorksOpen(true)}
+              >
+                How it works
+              </button>
+            )}
+            {!isPortalMode && (
+              <button
+                type="button"
+                className="btn pill"
+                style={{ padding: '7px 14px', fontSize: 12.5 }}
                 onClick={openReviews}
               >
                 Reviews{storedInterviews.length > 0 ? ` ${storedInterviews.length}` : ''}
@@ -772,6 +803,7 @@ export const App: React.FC = () => {
         verdict={dossierVerdict}
         threshold={threshold}
         activeInterview={activeInterview}
+        convergenceAction={candidateActions[dossierCandidate.candidate_id] || null}
         onSaveFinalDecision={handleSaveFinalInterviewDecision}
         onStartOver={() => {
           setDossierOpen(false);
@@ -790,6 +822,7 @@ export const App: React.FC = () => {
         blindMode={blindMode}
         jobText={jobText}
         matchScore={activeRank?.matchScore || 85}
+        candidateActions={candidateActions}
         onClose={() => {
           setInviteOpen(false);
           setInviteIndices(null);
@@ -798,6 +831,11 @@ export const App: React.FC = () => {
           void refreshStoredInterviews();
         }}
         onGoToVerdict={() => setStage(3)}
+      />
+
+      <HowItWorksModal
+        open={howItWorksOpen}
+        onClose={() => setHowItWorksOpen(false)}
       />
 
       <ReviewModal

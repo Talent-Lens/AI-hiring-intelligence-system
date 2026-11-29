@@ -1,7 +1,7 @@
 import os
 import smtplib
 from email.message import EmailMessage
-from email.utils import formatdate, make_msgid
+from email.utils import formatdate, make_msgid, parseaddr
 from typing import Dict, Any, Optional
 import httpx
 
@@ -60,18 +60,57 @@ def build_invite_email_html(
 </html>"""
 
 
-def send_interview_invite_email(
+def send_transactional_email(
     to_email: Optional[str],
     subject: str,
     body_text: str,
     html_body: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Sends an interview invitation email via Resend API or SMTP if configured in .env.
-    Returns {sent: bool, provider: str, error: Optional[str]} without raising on missing config.
+    Sends a transactional email via HTTPS API (Resend, Brevo, SendGrid — works in HF Spaces)
+    or SMTP/SMTP_SSL fallback. Never raises on missing/blocked config.
     """
     if not to_email or "@" not in to_email:
         return {"sent": False, "provider": "none", "error": "No valid recipient email provided"}
+
+    webhook_url = os.getenv("MAIL_WEBHOOK_URL", "").strip()
+    if webhook_url:
+        try:
+            webhook_secret = os.getenv("MAIL_WEBHOOK_SECRET", "").strip()
+            payload: Dict[str, Any] = {
+                "secret": webhook_secret,
+                "to": to_email,
+                "subject": subject,
+                "text": body_text,
+            }
+            if html_body:
+                payload["html"] = html_body
+            resp = httpx.post(
+                webhook_url,
+                json=payload,
+                headers={"Content-Type": "application/json"},
+                follow_redirects=True,
+                timeout=20,
+            )
+            if resp.status_code in (200, 201, 202):
+                try:
+                    data = resp.json()
+                    if isinstance(data, dict) and data.get("ok") is False:
+                        return {
+                            "sent": False,
+                            "provider": "apps_script_webhook",
+                            "error": str(data.get("error") or "Webhook rejected email request"),
+                        }
+                except Exception:
+                    pass
+                return {"sent": True, "provider": "apps_script_webhook", "error": None}
+            return {
+                "sent": False,
+                "provider": "apps_script_webhook",
+                "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
+            }
+        except Exception as exc:
+            return {"sent": False, "provider": "apps_script_webhook", "error": str(exc)}
 
     resend_key = os.getenv("RESEND_API_KEY", "").strip()
     from_addr = os.getenv("EMAIL_FROM", os.getenv("SMTP_USER", "noreply@hirevision.local")).strip()
@@ -92,6 +131,58 @@ def send_interview_invite_email(
         except Exception as exc:
             return {"sent": False, "provider": "resend", "error": str(exc)}
 
+    brevo_key = os.getenv("BREVO_API_KEY", "").strip()
+    if brevo_key:
+        try:
+            parsed_name, parsed_email = parseaddr(from_addr)
+            sender_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
+            sender_name = parsed_name or "HireVision"
+            payload: Dict[str, Any] = {
+                "sender": {"name": sender_name, "email": sender_email},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "textContent": body_text,
+            }
+            if html_body:
+                payload["htmlContent"] = html_body
+            resp = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": brevo_key, "Content-Type": "application/json", "Accept": "application/json"},
+                json=payload,
+                timeout=15,
+            )
+            if resp.status_code in (200, 201, 202):
+                return {"sent": True, "provider": "brevo", "error": None}
+            return {"sent": False, "provider": "brevo", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+        except Exception as exc:
+            return {"sent": False, "provider": "brevo", "error": str(exc)}
+
+    sendgrid_key = os.getenv("SENDGRID_API_KEY", "").strip()
+    if sendgrid_key:
+        try:
+            parsed_name, parsed_email = parseaddr(from_addr)
+            sg_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
+            content = [{"type": "text/plain", "value": body_text}]
+            if html_body:
+                content.append({"type": "text/html", "value": html_body})
+            payload = {
+                "personalizations": [{"to": [{"email": to_email}]}],
+                "from": {"email": sg_email, **({"name": parsed_name} if parsed_name else {})},
+                "subject": subject,
+                "content": content,
+            }
+            resp = httpx.post(
+                "https://api.sendgrid.com/v3/mail/send",
+                headers={"Authorization": f"Bearer {sendgrid_key}", "Content-Type": "application/json"},
+                json=payload,
+                timeout=15,
+            )
+            if resp.status_code in (200, 202):
+                return {"sent": True, "provider": "sendgrid", "error": None}
+            return {"sent": False, "provider": "sendgrid", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+        except Exception as exc:
+            return {"sent": False, "provider": "sendgrid", "error": str(exc)}
+
     smtp_host = os.getenv("SMTP_HOST", "").strip()
     smtp_user = os.getenv("SMTP_USER", "").strip()
     smtp_pass = os.getenv("SMTP_PASS", "").strip()
@@ -108,16 +199,31 @@ def send_interview_invite_email(
             msg.set_content(body_text)
             if html_body:
                 msg.add_alternative(html_body, subtype="html")
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.starttls()
-                server.login(smtp_user, smtp_pass)
-                server.send_message(msg)
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                    server.starttls()
+                    server.login(smtp_user, smtp_pass)
+                    server.send_message(msg)
             return {"sent": True, "provider": "smtp", "error": None}
         except Exception as exc:
-            return {"sent": False, "provider": "smtp", "error": str(exc)}
+            return {"sent": False, "provider": "smtp", "error": f"{exc} (Note: many cloud hosts block SMTP ports; use RESEND_API_KEY or BREVO_API_KEY over HTTPS)"}
 
     return {
         "sent": False,
         "provider": "none",
-        "error": "Email delivery not configured (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS in .env)",
+        "error": "Email delivery not configured (set RESEND_API_KEY / BREVO_API_KEY in Space Secrets for cloud, or SMTP_* locally)",
     }
+
+
+def send_interview_invite_email(
+    to_email: Optional[str],
+    subject: str,
+    body_text: str,
+    html_body: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Backwards-compatible wrapper sending interview invitations."""
+    return send_transactional_email(to_email=to_email, subject=subject, body_text=body_text, html_body=html_body)

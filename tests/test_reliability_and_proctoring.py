@@ -276,3 +276,99 @@ def test_backend_imports_lazily_without_blocking_on_heavy_models():
         "assert c.get('/health').json() == {'status': 'ok'}"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_verdict_threshold_70_and_multiface_improvements():
+    """Verdict threshold is aligned at 70.0 and FaceDetector handles adjacent/shadow 2nd faces + 16:9 frames."""
+    from CV_Engine.detection.face_detector import FaceDetector, _nms_faces
+    from CV_Engine.main import _resize_for_analysis
+
+    # 1. Verdict threshold = 70.0
+    v_pass = calculate_multifactor_verdict(
+        resume_nlp_score=0.70, spoken_answer_score=0.70, visual_confidence_score=70.0
+    )
+    v_below = calculate_multifactor_verdict(
+        resume_nlp_score=0.69, spoken_answer_score=0.69, visual_confidence_score=69.0
+    )
+    assert v_pass["final_hiring_score"] == 70.0
+    assert v_pass["verdict"] == "STRONG HIRE"
+    assert v_below["verdict"] == "PROCEED TO TECHNICAL SCREENING"
+
+    # 2. 16:9 webcam frames preserve aspect ratio (no horizontal squashing)
+    hd_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    resized = _resize_for_analysis(hd_frame, target_width=720)
+    assert resized.shape[:2] == (405, 720)
+
+    # 3. Adjacent smaller shoulder-peeking face kept, deeply nested sub-box dropped
+    kept = _nms_faces([
+        (100, 80, 200, 200),   # foreground candidate
+        (285, 95, 70, 70),     # second person peeking near outer edge
+        (165, 145, 50, 50),    # spurious nose/mouth sub-box deep inside primary face
+    ])
+    kept_tuples = [tuple(map(int, b)) for b in kept]
+    assert (100, 80, 200, 200) in kept_tuples
+    assert (285, 95, 70, 70) in kept_tuples
+    assert (165, 145, 50, 50) not in kept_tuples
+
+    # 4. Shadow/masked Pass 2 finds a second dim/angled face missed in Pass 1
+    tex_frame = np.random.RandomState(42).randint(60, 190, (405, 720, 3), dtype=np.uint8)
+    det = FaceDetector()
+    calls = {"pass": 0}
+
+    def fake_run_cascades(img_gray, **_kw):
+        calls["pass"] += 1
+        if calls["pass"] == 1:
+            return [(180, 90, 140, 140, "default"), (182, 92, 138, 138, "alt2")]
+        return [(480, 70, 44, 44, "alt"), (482, 72, 42, 42, "profile_l")]
+
+    with patch.object(det, "_run_cascades", side_effect=fake_run_cascades):
+        faces, _ = det.detect_faces(tex_frame)
+
+    assert calls["pass"] == 2
+    assert len(faces) == 2
+
+
+def test_spoken_answer_wpm_and_flag_escalation_real_world(tmp_path, monkeypatch):
+    """Real audio duration drives WPM, off-topic answers score low, and cheaters are flagged at any score."""
+    import wave
+    import struct
+    from CV_Engine.audio_transcriber import transcribe_audio_file
+    from CV_Engine.interview_evaluator import evaluate_spoken_answer
+
+    # 1. Create a 20-second silent WAV and transcribe with a 30-word fallback transcript -> ~90 WPM (not hardcoded 140)
+    wav_file = tmp_path / "sample.wav"
+    with wave.open(str(wav_file), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(8000)
+        wf.writeframes(struct.pack("<h", 0) * (8000 * 20))
+
+    monkeypatch.setattr("CV_Engine.audio_transcriber.get_whisper_model", lambda *_a, **_kw: None)
+    words_30 = " ".join(["distributed"] * 30)
+    stt = transcribe_audio_file(str(wav_file), fallback_text=words_30)
+    assert stt["word_count"] == 30
+    assert 85.0 <= stt["wpm"] <= 95.0
+
+    # 2. Spoken evaluator scores strong technical answer high and off-topic essay very low
+    monkeypatch.setenv("USE_LLM_LAYER", "false")
+    q = "How did you optimize PostgreSQL query latency and prevent duplicate background jobs under concurrency?"
+    strong_ev = evaluate_spoken_answer(
+        q,
+        "We added composite partial indexes after checking EXPLAIN ANALYZE to cut p95 latency from 420ms to 38ms, and used Redis SET NX EX locks with PostgreSQL idempotency keys.",
+    )
+    offtopic_ev = evaluate_spoken_answer(
+        q,
+        "I love watching cricket on weekends with friends and cooking pasta at home because movies and dinner are fun relaxing hobbies.",
+    )
+    assert strong_ev["relevance_percentage"] >= 70.0
+    assert offtopic_ev["relevance_percentage"] <= 20.0
+
+    # 3. Any integrity-flagged session must be FLAGGED - HUMAN REVIEW REQUIRED even below score 70
+    mid_cheater = calculate_multifactor_verdict(
+        resume_nlp_score=0.60,
+        spoken_answer_score=0.60,
+        visual_confidence_score=60.0,
+        cv_metrics={"integrity_status": "FLAGGED", "multi_face_detected": True, "proctoring_flags": ["Multiple faces detected"]},
+    )
+    assert mid_cheater["verdict"] == "FLAGGED - HUMAN REVIEW REQUIRED"
+    assert mid_cheater["verdict_badge"] == "flagged"

@@ -202,6 +202,13 @@ export interface StoredInterviewSummary {
   completed_at?: string;
   recruiter_decision?: string;
   recruiter_notes?: string;
+  nlp_snapshot?: {
+    convergence_notes?: string;
+    convergence_action?: string;
+    fit_score?: number;
+    final_score?: number;
+    [key: string]: unknown;
+  };
   responses?: StoredInterviewResponse[];
   final_verdict?: {
     final_hiring_score?: number;

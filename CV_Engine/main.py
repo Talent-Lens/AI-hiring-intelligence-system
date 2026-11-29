@@ -258,6 +258,16 @@ def _iter_video_frames(video_source, max_duration=2, max_samples=15):
     cap.release()
 
 
+def _resize_for_analysis(raw_frame, target_width=720):
+    """Scales frame cleanly to target_width while preserving aspect ratio (avoids squashing 16:9 faces)."""
+    h, w = raw_frame.shape[:2]
+    if w <= 0 or h <= 0:
+        return raw_frame
+    scale = float(target_width) / float(w)
+    new_h = max(240, int(round(h * scale)))
+    return cv2.resize(raw_frame, (target_width, new_h))
+
+
 def analyze_camera(duration=2, video_source=0, show_preview=False):
     """
     Analyzes recorded interview video (.webm/.mp4), sampled frame list, or live webcam
@@ -285,8 +295,9 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
     extreme_sideways_count = 0
 
     try:
-        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=24):
-            frame = cv2.resize(raw_frame, (640, 480))
+        sample_budget = 36 if is_recorded_file else 24
+        for raw_frame in _iter_video_frames(video_source, max_duration=duration, max_samples=sample_budget):
+            frame = _resize_for_analysis(raw_frame, target_width=720)
             total_frames += 1
 
             faces, gray = detector.detect_faces(frame)

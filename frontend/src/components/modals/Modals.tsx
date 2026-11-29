@@ -4,11 +4,14 @@ import {
   CandidateRecord,
   InterviewAnalysisResponse,
   InviteResult,
+  RecruiterDecisionState,
   StoredInterviewSummary,
 } from '../../types/hiring';
 import {
+  confirmPasswordReset,
   createInterviewInvite,
   loginOrSignup,
+  requestPasswordReset,
   saveInterviewDecision,
 } from '../../services/api';
 import {
@@ -30,31 +33,59 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) => {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [name, setName] = useState('');
   const [company, setCompany] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [forgotNotice, setForgotNotice] = useState(false);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [devPreviewCode, setDevPreviewCode] = useState<string | null>(null);
   const [legalNotice, setLegalNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
-  const switchMode = (next: 'login' | 'signup') => {
+  const switchMode = (next: 'login' | 'signup' | 'forgot') => {
     setMode(next);
     setError(null);
-    setForgotNotice(false);
+    setChallengeToken(null);
+    setResetCode('');
+    setNewPassword('');
+    setResetMessage(null);
+    setDevPreviewCode(null);
   };
 
   const submit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
-    setForgotNotice(false);
     setLoading(true);
     try {
+      if (mode === 'forgot') {
+        if (!challengeToken) {
+          const r = await requestPasswordReset(email.trim());
+          setResetMessage(r.message || 'Check your email for the 6-digit verification code.');
+          setChallengeToken(r.challenge_token || null);
+          setDevPreviewCode(r.dev_preview_code || null);
+          if (!r.challenge_token && r.email_error) {
+            setError(r.email_error);
+          }
+        } else {
+          const res = await confirmPasswordReset({
+            email: email.trim(),
+            code: resetCode.trim(),
+            challenge_token: challengeToken,
+            new_password: newPassword,
+          });
+          onAuthenticated(res.token, res.user);
+        }
+        return;
+      }
+
       const res = await loginOrSignup(mode, {
         email: email.trim(),
         password,
@@ -129,7 +160,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
       <div className="auth-right">
         <div className="auth-top-bar">
           <span className="auth-switch-prompt">
-            {mode === 'login' ? 'New to HireVision?' : 'Already have an account?'}
+            {mode === 'login'
+              ? 'New to HireVision?'
+              : mode === 'forgot'
+                ? 'Remembered your password?'
+                : 'Already have an account?'}
           </span>
           <button
             type="button"
@@ -143,12 +178,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
         <form className="auth-form" onSubmit={submit} noValidate>
           <div className="auth-eyebrow">Recruiter workspace</div>
           <h2 className="auth-title">
-            {mode === 'login' ? 'Welcome back' : 'Create account'}
+            {mode === 'login'
+              ? 'Welcome back'
+              : mode === 'forgot'
+                ? 'Reset password'
+                : 'Create account'}
           </h2>
           <p className="auth-subtitle">
             {mode === 'login'
               ? 'Sign in to screen resumes and review interviews.'
-              : 'Set up your recruiter workspace to screen resumes and review interviews.'}
+              : mode === 'forgot'
+                ? 'Verify your work email with a 6-digit code and choose a new password.'
+                : 'Set up your recruiter workspace to screen resumes and review interviews.'}
           </p>
 
           <div className="auth-fields">
@@ -191,44 +232,91 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
               />
             </div>
 
-            <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
-              <div className="auth-field-row">
-                <label htmlFor="auth-password">Password</label>
-                {mode === 'login' && (
+            {mode === 'forgot' ? (
+              challengeToken && (
+                <>
+                  <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+                    <label htmlFor="auth-reset-code">6-digit verification code</label>
+                    <input
+                      id="auth-reset-code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="123456"
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value)}
+                    />
+                  </div>
+                  <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+                    <label htmlFor="auth-new-password">New password</label>
+                    <div className="auth-pw-wrap">
+                      <input
+                        id="auth-new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        placeholder="Min 6 characters"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="auth-show-btn"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showPassword}
+                        onClick={() => setShowPassword((v) => !v)}
+                      >
+                        {showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )
+            ) : (
+              <div className={`auth-field ${hasError ? 'has-error' : ''}`}>
+                <div className="auth-field-row">
+                  <label htmlFor="auth-password">Password</label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      className="auth-forgot-btn"
+                      onClick={() => switchMode('forgot')}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <div className="auth-pw-wrap">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    placeholder={mode === 'signup' ? 'Min 6 characters' : '••••••••'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                   <button
                     type="button"
-                    className="auth-forgot-btn"
-                    onClick={() => setForgotNotice((v) => !v)}
+                    className="auth-show-btn"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
                   >
-                    Forgot password?
+                    {showPassword ? 'Hide' : 'Show'}
                   </button>
-                )}
+                </div>
               </div>
-              <div className="auth-pw-wrap">
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  placeholder={mode === 'signup' ? 'Min 6 characters' : '••••••••'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="auth-show-btn"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
-          {forgotNotice && (
+          {resetMessage && (
             <p className="auth-forgot-note" role="status">
-              Password resets are managed by your HireVision workspace administrator.
+              {resetMessage}
+              {devPreviewCode && (
+                <>
+                  {' '}
+                  <strong>Code: {devPreviewCode}</strong>
+                </>
+              )}
             </p>
           )}
 
@@ -242,10 +330,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onAuthenticated }) =
             {loading
               ? mode === 'signup'
                 ? 'Creating account…'
-                : 'Signing in…'
+                : mode === 'forgot'
+                  ? challengeToken
+                    ? 'Updating password…'
+                    : 'Sending code…'
+                  : 'Signing in…'
               : mode === 'signup'
                 ? 'Create account →'
-                : 'Sign in →'}
+                : mode === 'forgot'
+                  ? challengeToken
+                    ? 'Reset password & sign in →'
+                    : 'Send reset code →'
+                  : 'Sign in →'}
           </button>
 
           <p className="auth-legal">
@@ -300,6 +396,7 @@ interface DossierModalProps {
   verdict: InterviewAnalysisResponse | null;
   threshold: number;
   activeInterview?: StoredInterviewSummary | null;
+  convergenceAction?: RecruiterDecisionState | null;
   onSaveFinalDecision?: (token: string, decision: string, notes: string) => Promise<void>;
   onStartOver?: () => void;
   onClose: () => void;
@@ -312,6 +409,7 @@ export const DossierModal: React.FC<DossierModalProps> = ({
   verdict,
   threshold,
   activeInterview,
+  convergenceAction,
   onSaveFinalDecision,
   onStartOver,
   onClose,
@@ -406,12 +504,22 @@ export const DossierModal: React.FC<DossierModalProps> = ({
     }
   };
 
+  const preInterviewNote =
+    activeInterview?.nlp_snapshot?.convergence_notes ||
+    convergenceAction?.notes ||
+    '';
+
   const copySummary = async () => {
     const lines = [
       `HireVision Candidate Dossier: ${displayName} (${roleLabel})`,
       `Verdict: ${verdictLabel} | Final Score: ${rawFinal}/100 (Resume ${nlpPct} -> Final ${rawFinal}, ${deltaVal >= 0 ? '+' : ''}${deltaVal})`,
       `Signals: Resume ${nlpPct}% (45%) · Spoken ${spkPct}% (35%) · Visual ${visPct}% (20%)`,
       `Recommendation: ${mf?.recommendation || candidate.quote || '—'}`,
+      `Recruiter Decision: ${selectedDec.toUpperCase()}`,
+      ...(notes.trim() ? [`Recruiter Notes: ${notes.trim()}`] : []),
+      ...(preInterviewNote && preInterviewNote.trim() !== notes.trim()
+        ? [`Pre-Interview Screening Notes: ${preInterviewNote.trim()}`]
+        : []),
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -595,6 +703,28 @@ export const DossierModal: React.FC<DossierModalProps> = ({
               </div>
             </div>
 
+            {(notes.trim() || preInterviewNote.trim() || activeInterview?.recruiter_decision) && (
+              <div className="ds-section ds-notes-print">
+                <div className="ds-sec-label">RECRUITER ASSESSMENT & NOTES</div>
+                <div className="ds-notes-print-body">
+                  <div>
+                    <strong>Decision:</strong>{' '}
+                    {(activeInterview?.recruiter_decision || selectedDec || 'Pending').toUpperCase()}
+                  </div>
+                  {notes.trim() && (
+                    <div style={{ marginTop: 6 }}>
+                      <strong>Verdict Notes:</strong> {notes.trim()}
+                    </div>
+                  )}
+                  {preInterviewNote.trim() && preInterviewNote.trim() !== notes.trim() && (
+                    <div style={{ marginTop: 6 }}>
+                      <strong>Pre-Interview Notes:</strong> {preInterviewNote.trim()}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="ds-section no-print">
               <div className="ds-sec-label">YOUR DECISION</div>
               <div className="vd-decision-pills">
@@ -718,6 +848,7 @@ interface InviteModalProps {
   blindMode?: boolean;
   jobText: string;
   matchScore: number;
+  candidateActions?: Record<string, RecruiterDecisionState>;
   onClose: () => void;
   onInviteCreated?: () => void;
   onGoToVerdict?: () => void;
@@ -740,6 +871,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   blindMode = false,
   jobText,
   matchScore,
+  candidateActions,
   onClose,
   onInviteCreated,
   onGoToVerdict,
@@ -778,6 +910,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
       const created: { label: string; email?: string; invite: InviteResult }[] = [];
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
+        const act = candidateActions?.[cand.candidate_id];
         const candEmail =
           !isBatch && email.trim()
             ? email.trim()
@@ -792,6 +925,8 @@ export const InviteModal: React.FC<InviteModalProps> = ({
             fit_score: matchScore,
             total_experience: cand.experienceYears,
           },
+          recruiter_notes: act?.notes || undefined,
+          convergence_action: act?.action || undefined,
           base_url: window.location.origin,
         });
         created.push({
@@ -862,7 +997,7 @@ export const InviteModal: React.FC<InviteModalProps> = ({
               </div>
             ) : (
               <div className="warn-box">
-                Invitation link created, but email delivery failed for at least one recipient. Copy the link below to share manually.
+                Invitation link created, but automated email delivery was skipped or blocked. Copy the link below to share manually. (In Hugging Face Spaces, set <code>RESEND_API_KEY</code> or <code>BREVO_API_KEY</code> + <code>EMAIL_FROM</code> in Space Secrets—outbound SMTP ports are often blocked on free cloud hosts.)
               </div>
             )}
             <span className="dim">
@@ -974,7 +1109,7 @@ type ReviewFilter = 'all' | 'unreviewed' | 'shortlist' | 'reject';
 export const ReviewModal: React.FC<ReviewModalProps> = ({
   open,
   interviews,
-  threshold = 78,
+  threshold = 70,
   onSelectInterview,
   onSaveFinalDecision,
   onClose,
@@ -1232,3 +1367,6 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
     </div>
   );
 };
+
+/* -------------------- HOW IT WORKS MODAL -------------------- */
+export { HowItWorksModal } from './HowItWorksModal';

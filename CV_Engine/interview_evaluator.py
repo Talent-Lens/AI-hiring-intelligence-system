@@ -318,34 +318,61 @@ def evaluate_spoken_answer(
         except Exception as err:
             print(f"[InterviewEvaluator] LLM answer grading fallback: {err}")
 
+    # Calibrated semantic fallback: MiniLM Q->A cosine similarity typically spans ~0.12 (off-topic)
+    # to ~0.58+ (strong technical alignment). Gate length credit by topicality so off-topic essays
+    # never earn points for rambling, while real concise answers are scored fairly.
+    word_count = len(re.findall(r"\w+", spoken_transcript))
+    stopwords = {
+        "the", "and", "for", "with", "that", "this", "from", "your", "have", "how",
+        "did", "you", "what", "when", "where", "why", "which", "about", "into",
+        "were", "was", "are", "can", "will", "would", "could", "should", "they",
+        "their", "them", "been", "being", "than", "then", "also", "more", "some",
+    }
+    q_terms = {
+        w.lower()
+        for w in re.findall(r"[a-zA-Z0-9_+#.-]{3,}", f"{question_text} {target_competency or ''}")
+        if w.lower() not in stopwords
+    }
+    a_terms = {
+        w.lower()
+        for w in re.findall(r"[a-zA-Z0-9_+#.-]{3,}", spoken_transcript)
+        if w.lower() not in stopwords
+    }
+    kw_overlap = (len(q_terms & a_terms) / max(min(len(q_terms), 5), 1)) if q_terms else 0.0
+    kw_score = min(1.0, kw_overlap)
+
+    eval_source = "semantic_fallback"
     try:
         model = get_model()
         embeddings = model.encode([question_text, spoken_transcript], show_progress_bar=False)
-        sim = float(cosine_similarity([embeddings[0]], [embeddings[1]])[0][0])
-        word_count = len(spoken_transcript.split())
-        length_factor = min(1.0, word_count / 35.0)
-        sim = max(0.2, min(1.0, (0.75 * sim) + (0.25 * length_factor)))
+        raw_cos = float(cosine_similarity([embeddings[0]], [embeddings[1]])[0][0])
+        cos_norm = max(0.0, min(1.0, (raw_cos - 0.12) / 0.44))
+        substance = min(1.0, word_count / 22.0)
+        gated_substance = substance * min(1.0, cos_norm / 0.35)
+        sim = max(0.04, min(1.0, (0.65 * cos_norm) + (0.15 * kw_score) + (0.20 * gated_substance)))
     except Exception as e:
         print(f"[InterviewEvaluator] Embedding calculation fallback: {e}")
-        sim = 0.78
+        eval_source = "keyword_fallback"
+        substance = min(1.0, word_count / 22.0) if kw_score > 0.1 else 0.0
+        sim = max(0.0, min(0.85, (0.70 * kw_score) + (0.30 * substance)))
 
     relevance_pct = round(sim * 100, 1)
-    est_depth = 3 if relevance_pct >= 75 else 2 if relevance_pct >= 50 else 1
+    est_depth = 4 if relevance_pct >= 85 else 3 if relevance_pct >= 70 else 2 if relevance_pct >= 45 else 1
 
-    if relevance_pct >= 75:
-        feedback = "High relevance: Candidate directly addressed key domain & architectural requirements."
-    elif relevance_pct >= 50:
-        feedback = "Moderate relevance: Candidate covered foundational aspects with fair clarity."
+    if relevance_pct >= 70:
+        feedback = "Strong relevance: Candidate directly addressed key domain & technical requirements."
+    elif relevance_pct >= 45:
+        feedback = "Moderate relevance: Candidate covered foundational aspects with partial technical depth."
     else:
-        feedback = "Low relevance: Candidate's response showed partial alignment with the question."
+        feedback = "Low relevance: Candidate's response lacked alignment or concrete technical substance."
 
     return {
         "spoken_answer_score": round(sim, 4),
         "relevance_percentage": relevance_pct,
         "depth_score": est_depth,
-        "gap_closed": relevance_pct >= 75,
-        "evaluation_source": "semantic_fallback",
-        "evaluation_feedback": feedback
+        "gap_closed": relevance_pct >= 70,
+        "evaluation_source": eval_source,
+        "evaluation_feedback": feedback,
     }
 
 def calculate_multifactor_verdict(
@@ -385,7 +412,7 @@ def calculate_multifactor_verdict(
 
     final_score_pct = round(final_weighted_score * 100, 1)
 
-    if final_score_pct >= 75.0:
+    if final_score_pct >= 70.0:
         verdict = "STRONG HIRE"
         verdict_badge = "strong"
         recommendation = "Proceed to Final Executive / Management Round"
@@ -441,9 +468,8 @@ def calculate_multifactor_verdict(
         needs_human_review = True
         flag_summary = "; ".join(proctoring_flags) if proctoring_flags else f"Integrity status: {integrity_status}"
         if integrity_flagged and not is_not_eligible:
-            if verdict == "STRONG HIRE":
-                verdict = "FLAGGED - HUMAN REVIEW REQUIRED"
-                verdict_badge = "flagged"
+            verdict = "FLAGGED - HUMAN REVIEW REQUIRED"
+            verdict_badge = "flagged"
             recommendation = f"INTEGRITY ALERT ({flag_summary}). {recommendation}"
         elif not is_not_eligible:
             recommendation += f" [PROCTORING REVIEW: {flag_summary}]"

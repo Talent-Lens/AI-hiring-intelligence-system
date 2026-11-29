@@ -111,6 +111,8 @@ class JobStore:
                 )
             """)
             conn.commit()
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            self.seed_demo_interviews_if_empty()
 
     def create_job(self, job_id: str, title: str, jd_text: str, hiring_brief: Optional[dict], total_resumes: int, criteria: list, blind_mode: bool = False):
         now = datetime.now().isoformat()
@@ -294,6 +296,8 @@ class JobStore:
         questions: list,
         deadline_iso: str,
         nlp_snapshot: Optional[dict] = None,
+        recruiter_decision: Optional[str] = None,
+        recruiter_notes: Optional[str] = None,
     ) -> dict:
         """Creates and persists a unique async AI interview invitation."""
         now = datetime.now().isoformat()
@@ -303,9 +307,9 @@ class JobStore:
                 INSERT INTO interviews (
                     token, job_id, candidate_id, candidate_name, candidate_email,
                     role_title, jd_text, questions_json, deadline_iso, status,
-                    nlp_snapshot_json, created_at
+                    nlp_snapshot_json, recruiter_decision, recruiter_notes, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     token,
@@ -319,6 +323,8 @@ class JobStore:
                     deadline_iso,
                     "invited",
                     json.dumps(nlp_snapshot) if nlp_snapshot else None,
+                    recruiter_decision,
+                    recruiter_notes,
                     now,
                 ),
             )
@@ -428,3 +434,294 @@ class JobStore:
         with self._get_conn() as conn:
             row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
             return dict(row) if row else None
+
+    def update_user_password(self, email: str, password_hash: str, salt: str) -> Optional[dict]:
+        email_clean = email.strip().lower()
+        with self._get_conn() as conn:
+            conn.execute(
+                "UPDATE users SET password_hash = ?, salt = ? WHERE email = ?",
+                (password_hash, salt, email_clean),
+            )
+            conn.commit()
+        return self.get_user_by_email(email_clean)
+
+    def seed_demo_interviews_if_empty(self, force: bool = False) -> int:
+        """Seeds curated demo interviews across verdict zones when the interviews table is empty."""
+        with self._get_conn() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM interviews").fetchone()[0]
+            if total > 0 and not force:
+                return 0
+            now = datetime.now().isoformat()
+            demos = [
+                {
+                    "token": "demo_aarav_01",
+                    "job_id": "demo_sde_pool",
+                    "candidate_id": "demo_cand_1",
+                    "candidate_name": "Aarav Mehta (Demo)",
+                    "candidate_email": "aarav.demo@hirevision.example",
+                    "role_title": "Software Development Engineer",
+                    "jd_text": "Backend & Distributed Systems Engineer: Python, FastAPI, PostgreSQL, Redis, Docker.",
+                    "status": "completed",
+                    "responses": [
+                        {
+                            "question_id": "q1",
+                            "target_competency": "Distributed Systems & Caching",
+                            "question": "How did you prevent duplicate background job dispatches under high concurrency?",
+                            "transcript": "I implemented Redis SET NX EX distributed locks with short TTLs and idempotency keys in PostgreSQL so retries never double-execute side effects.",
+                            "wpm": 144,
+                            "spoken_answer_score": 92.0,
+                            "relevance_percentage": 92.0,
+                            "depth_score": 4,
+                            "evaluation_feedback": "Strong architectural ownership with concrete concurrency and failure-mode safeguards.",
+                        },
+                        {
+                            "question_id": "q2",
+                            "target_competency": "FastAPI & Database Performance",
+                            "question": "Describe a bottleneck you profiled in a FastAPI + SQL service.",
+                            "transcript": "We replaced N+1 ORM queries with batched joins, added composite partial indexes, and tuned SQLAlchemy connection pooling, dropping p95 latency from 420ms to 38ms.",
+                            "wpm": 138,
+                            "spoken_answer_score": 90.0,
+                            "relevance_percentage": 90.0,
+                            "depth_score": 4,
+                            "evaluation_feedback": "Clear quantitative impact and production database diagnostics.",
+                        },
+                    ],
+                    "cv_metrics": {
+                        "integrity_status": "VERIFIED",
+                        "confidence_score": 91.5,
+                        "eye_contact_score": 90.0,
+                        "head_posture_score": 94.0,
+                        "face_presence_pct": 100.0,
+                        "proctoring_flags": ["Clean session"],
+                        "proctoring_evidence": [],
+                        "tab_switches": 0,
+                        "camera_drops": 0,
+                    },
+                    "final_verdict": {
+                        "final_hiring_score": 91.3,
+                        "verdict": "STRONG HIRE",
+                        "recommendation": "Proceed directly to final hiring manager & system design panel.",
+                        "pre_interview_nlp_score": 89.0,
+                        "score_delta": 2.3,
+                        "is_written_mode": False,
+                        "integrity_status": "VERIFIED",
+                        "integrity_flagged": False,
+                        "signal_breakdown": {
+                            "resume_nlp_score_pct": 89.0,
+                            "spoken_answer_score_pct": 91.0,
+                            "visual_confidence_score_pct": 91.5,
+                        },
+                    },
+                    "recruiter_decision": "shortlist",
+                    "recruiter_notes": "Top distributed-systems depth; fast-track to final round.",
+                },
+                {
+                    "token": "demo_sneha_02",
+                    "job_id": "demo_sde_pool",
+                    "candidate_id": "demo_cand_2",
+                    "candidate_name": "Sneha Nair (Demo)",
+                    "candidate_email": "sneha.demo@hirevision.example",
+                    "role_title": "Software Development Engineer",
+                    "jd_text": "Backend & Distributed Systems Engineer: Python, FastAPI, PostgreSQL, Redis, Docker.",
+                    "status": "completed",
+                    "responses": [
+                        {
+                            "question_id": "q1",
+                            "target_competency": "API Reliability & Testing",
+                            "question": "How do you validate API schema compatibility across releases?",
+                            "transcript": "I enforce Pydantic contract schemas, pytest integration tests on Postgres fixtures, and CI backwards-compatibility checks before merging.",
+                            "wpm": 132,
+                            "spoken_answer_score": 82.0,
+                            "relevance_percentage": 82.0,
+                            "depth_score": 3,
+                            "evaluation_feedback": "Solid engineering hygiene and practical contract testing workflow.",
+                        }
+                    ],
+                    "cv_metrics": {
+                        "integrity_status": "VERIFIED",
+                        "confidence_score": 84.0,
+                        "eye_contact_score": 85.0,
+                        "head_posture_score": 88.0,
+                        "face_presence_pct": 96.0,
+                        "proctoring_flags": ["Clean session"],
+                        "proctoring_evidence": [],
+                        "tab_switches": 0,
+                        "camera_drops": 0,
+                    },
+                    "final_verdict": {
+                        "final_hiring_score": 79.4,
+                        "verdict": "STRONG HIRE",
+                        "recommendation": "Strong execution and testing discipline; schedule technical deep-dive.",
+                        "pre_interview_nlp_score": 76.0,
+                        "score_delta": 3.4,
+                        "is_written_mode": False,
+                        "integrity_status": "VERIFIED",
+                        "integrity_flagged": False,
+                        "signal_breakdown": {
+                            "resume_nlp_score_pct": 76.0,
+                            "spoken_answer_score_pct": 82.0,
+                            "visual_confidence_score_pct": 84.0,
+                        },
+                    },
+                    "recruiter_decision": None,
+                    "recruiter_notes": "",
+                },
+                {
+                    "token": "demo_rohan_03",
+                    "job_id": "demo_sde_pool",
+                    "candidate_id": "demo_cand_3",
+                    "candidate_name": "Rohan Verma (Demo - Flagged)",
+                    "candidate_email": "rohan.demo@hirevision.example",
+                    "role_title": "Software Development Engineer",
+                    "jd_text": "Backend & Distributed Systems Engineer: Python, FastAPI, PostgreSQL, Redis, Docker.",
+                    "status": "completed",
+                    "responses": [
+                        {
+                            "question_id": "q1",
+                            "target_competency": "Docker & Deployment",
+                            "question": "How did you containerize and troubleshoot services in production?",
+                            "transcript": "Used standard Docker images and checked container logs when endpoints timed out.",
+                            "wpm": 115,
+                            "spoken_answer_score": 61.0,
+                            "relevance_percentage": 61.0,
+                            "depth_score": 2,
+                            "evaluation_feedback": "Surface-level explanation; needs deeper production debugging specifics.",
+                        }
+                    ],
+                    "cv_metrics": {
+                        "integrity_status": "FLAGGED",
+                        "confidence_score": 64.0,
+                        "eye_contact_score": 58.0,
+                        "head_posture_score": 72.0,
+                        "face_presence_pct": 79.2,
+                        "multi_face_detected": True,
+                        "proctoring_flags": ["Multiple faces detected (3/24 frames; possible assistance)", "Tab switch / window blur detected (2x)"],
+                        "proctoring_evidence": [
+                            {
+                                "code": "multi_face_detected",
+                                "severity": "critical",
+                                "frames_observed": 3,
+                                "total_frames": 24,
+                                "verified_reason": "2+ distinct non-overlapping faces observed in 3 of 24 frames.",
+                            },
+                            {
+                                "code": "tab_switches",
+                                "severity": "critical",
+                                "frames_observed": 2,
+                                "total_frames": 2,
+                                "verified_reason": "Candidate left the interview tab/window 2 time(s) during the active session.",
+                            },
+                        ],
+                        "tab_switches": 2,
+                        "camera_drops": 0,
+                    },
+                    "final_verdict": {
+                        "final_hiring_score": 63.6,
+                        "verdict": "FLAGGED - HUMAN REVIEW REQUIRED",
+                        "recommendation": "INTEGRITY ALERT (Multiple faces detected; Tab switch x2). Verify environment in live panel.",
+                        "pre_interview_nlp_score": 66.0,
+                        "score_delta": -2.4,
+                        "is_written_mode": False,
+                        "integrity_status": "FLAGGED",
+                        "integrity_flagged": True,
+                        "signal_breakdown": {
+                            "resume_nlp_score_pct": 66.0,
+                            "spoken_answer_score_pct": 61.0,
+                            "visual_confidence_score_pct": 64.0,
+                        },
+                    },
+                    "recruiter_decision": "hold",
+                    "recruiter_notes": "Hold for manual review due to verified multi-face & tab-switch alerts.",
+                },
+                {
+                    "token": "demo_kavya_04",
+                    "job_id": "demo_sde_pool",
+                    "candidate_id": "demo_cand_4",
+                    "candidate_name": "Kavya Iyer (Demo)",
+                    "candidate_email": "kavya.demo@hirevision.example",
+                    "role_title": "Software Development Engineer",
+                    "jd_text": "Backend & Distributed Systems Engineer: Python, FastAPI, PostgreSQL, Redis, Docker.",
+                    "status": "completed",
+                    "responses": [
+                        {
+                            "question_id": "q1",
+                            "target_competency": "Backend Fundamentals",
+                            "question": "Walk us through a REST service you built from scratch.",
+                            "transcript": "I built a basic Flask CRUD app for a coursework assignment storing rows in SQLite.",
+                            "wpm": 118,
+                            "spoken_answer_score": 52.0,
+                            "relevance_percentage": 52.0,
+                            "depth_score": 2,
+                            "evaluation_feedback": "Foundational academic exposure; lacks production concurrency and cloud depth.",
+                        }
+                    ],
+                    "cv_metrics": {
+                        "integrity_status": "VERIFIED",
+                        "confidence_score": 82.0,
+                        "eye_contact_score": 80.0,
+                        "head_posture_score": 86.0,
+                        "face_presence_pct": 100.0,
+                        "proctoring_flags": ["Clean session"],
+                        "proctoring_evidence": [],
+                        "tab_switches": 0,
+                        "camera_drops": 0,
+                    },
+                    "final_verdict": {
+                        "final_hiring_score": 48.2,
+                        "verdict": "WEAK MATCH / REJECT",
+                        "recommendation": "Below technical bar for target backend production expectations.",
+                        "pre_interview_nlp_score": 41.0,
+                        "score_delta": 7.2,
+                        "is_written_mode": False,
+                        "integrity_status": "VERIFIED",
+                        "integrity_flagged": False,
+                        "signal_breakdown": {
+                            "resume_nlp_score_pct": 41.0,
+                            "spoken_answer_score_pct": 52.0,
+                            "visual_confidence_score_pct": 82.0,
+                        },
+                    },
+                    "recruiter_decision": None,
+                    "recruiter_notes": "",
+                },
+            ]
+            inserted = 0
+            for d in demos:
+                existing = conn.execute("SELECT 1 FROM interviews WHERE token = ?", (d["token"],)).fetchone()
+                if existing:
+                    continue
+                qs = [r["question"] for r in d["responses"]]
+                conn.execute(
+                    """
+                    INSERT INTO interviews (
+                        token, job_id, candidate_id, candidate_name, candidate_email,
+                        role_title, jd_text, questions_json, deadline_iso, status,
+                        nlp_snapshot_json, responses_json, cv_metrics_json, final_verdict_json,
+                        recruiter_decision, recruiter_notes, created_at, completed_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        d["token"],
+                        d["job_id"],
+                        d["candidate_id"],
+                        d["candidate_name"],
+                        d["candidate_email"],
+                        d["role_title"],
+                        d["jd_text"],
+                        json.dumps(qs),
+                        "2026-12-31 23:59",
+                        d["status"],
+                        json.dumps({"fit_score": d["final_verdict"]["pre_interview_nlp_score"]}),
+                        json.dumps(d["responses"]),
+                        json.dumps(d["cv_metrics"]),
+                        json.dumps(d["final_verdict"]),
+                        d["recruiter_decision"],
+                        d["recruiter_notes"],
+                        now,
+                        now,
+                    ),
+                )
+                inserted += 1
+            conn.commit()
+            return inserted
