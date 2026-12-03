@@ -570,7 +570,7 @@ class JobStore:
                     "token": "demo_rohan_03",
                     "job_id": "demo_sde_pool",
                     "candidate_id": "demo_cand_3",
-                    "candidate_name": "Rohan Verma (Demo - Flagged)",
+                    "candidate_name": "Rohan Verma (Demo)",
                     "candidate_email": "rohan.demo@hirevision.example",
                     "role_title": "Software Development Engineer",
                     "jd_text": "Backend & Distributed Systems Engineer: Python, FastAPI, PostgreSQL, Redis, Docker.",
@@ -685,6 +685,11 @@ class JobStore:
                     "recruiter_notes": "",
                 },
             ]
+            # Clean legacy demo name suffix if already seeded
+            conn.execute(
+                "UPDATE interviews SET candidate_name = 'Rohan Verma (Demo)' "
+                "WHERE token = 'demo_rohan_03' AND candidate_name = 'Rohan Verma (Demo - Flagged)'"
+            )
             inserted = 0
             for d in demos:
                 existing = conn.execute("SELECT 1 FROM interviews WHERE token = ?", (d["token"],)).fetchone()

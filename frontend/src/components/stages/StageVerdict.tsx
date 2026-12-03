@@ -59,12 +59,14 @@ function getVerdictBadgeTone(verdictText: string, aboveThreshold: boolean): 'min
 }
 
 function shortenLabelName(name: string, compact: boolean): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Strip parenthetical tags such as "(Demo)" or "(Demo - Flagged)" before shortening
+  const core = name.replace(/\s*[\(\[][^)\]]*[\)\]]/g, '').trim() || name.trim();
+  const parts = core.split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return parts[0] || 'Candidate';
-  if (compact || name.length > 16) {
+  if (compact || core.length > 16) {
     return `${parts[0]} ${parts[parts.length - 1].charAt(0)}.`;
   }
-  return name;
+  return core;
 }
 
 export const StageVerdict: React.FC<StageVerdictProps> = ({
@@ -429,6 +431,9 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
                     <span className={`vd-status-chip ${(activeInterview.status || 'invited').toLowerCase()}`}>
                       {getStatusLabel(activeInterview.status)}
                     </span>
+                    {activeFlagged && (
+                      <span className="vd-status-chip flagged">Flagged</span>
+                    )}
                   </div>
                 </div>
                 <button
@@ -557,12 +562,19 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
                     <div className="vd-proctor-copy">
                       {activeFlagged ? (
                         <>
-                          <strong>Flagged</strong>{' '}
+                          <strong>Flagged:</strong>{' '}
                           <span>
                             {activeViolationFlags.length
                               ? activeViolationFlags.join(' · ')
                               : 'Proctoring signals require review.'}
                           </span>
+                          <button
+                            type="button"
+                            className="vd-proctor-detail-btn"
+                            onClick={() => setActiveTab('proctoring')}
+                          >
+                            View details →
+                          </button>
                         </>
                       ) : (
                         <>
@@ -731,7 +743,12 @@ export const StageVerdict: React.FC<StageVerdictProps> = ({
                           <div className="vd-proc-flags">
                             {cvm.proctoring_evidence.map((ev, idx) => (
                               <div key={`${ev.code || 'ev'}-${idx}`} style={{ marginBottom: 4 }}>
-                                <strong>{ev.severity === 'high' ? 'Verified violation' : 'Notice'}:</strong>{' '}
+                                <strong>
+                                  {ev.severity === 'critical' || ev.severity === 'high'
+                                    ? 'Verified violation'
+                                    : 'Notice'}
+                                  :
+                                </strong>{' '}
                                 {ev.verified_reason || ev.code}
                               </div>
                             ))}
