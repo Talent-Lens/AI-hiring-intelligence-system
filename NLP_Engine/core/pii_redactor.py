@@ -35,7 +35,7 @@ ROLE_AND_DOC_STOPWORDS = {
     "PEOPLE", "ADMIN", "ADMINISTRATOR", "GENERALIST", "STRATEGIC", "STRATEGY"
 }
 
-EMAIL_REGEX = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b')
+EMAIL_REGEX = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
 PHONE_REGEX = re.compile(
     r'(?:\+\(?\d{1,3}\)?[-.\s]*)?'
     r'(?:\(?\d{2,5}\)?[-.\s]*)?'

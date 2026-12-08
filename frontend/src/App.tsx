@@ -576,6 +576,14 @@ export const App: React.FC = () => {
             0.2 * activeCandidate.visualScore
         );
 
+  const inviteModalCandidates = useMemo(
+    () =>
+      inviteIndices?.length
+        ? inviteIndices.map((idx) => candidates[idx]).filter(Boolean)
+        : [activeCandidate],
+    [inviteIndices, candidates, activeCandidate]
+  );
+
   return (
     <div className="stage">
       {STAGE_BACKGROUNDS.map((bg, i) => (
@@ -816,11 +824,7 @@ export const App: React.FC = () => {
 
       <InviteModal
         open={inviteOpen}
-        candidates={
-          inviteIndices?.length
-            ? inviteIndices.map((idx) => candidates[idx]).filter(Boolean)
-            : [activeCandidate]
-        }
+        candidates={inviteModalCandidates}
         blindMode={blindMode}
         jobText={jobText}
         matchScore={activeRank?.matchScore || 85}

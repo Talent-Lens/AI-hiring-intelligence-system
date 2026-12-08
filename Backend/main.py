@@ -1133,6 +1133,10 @@ async def create_interview_invite_endpoint(
             html_body=email_html,
         )
     )
+    print(
+        f"[Invite] token={token[:8]} sent={email_status.get('sent')} "
+        f"provider={email_status.get('provider')} error={email_status.get('error')}"
+    )
 
     return {
         "status": "invited",

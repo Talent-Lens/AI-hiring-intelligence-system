@@ -244,11 +244,11 @@ def generate_interview_questions(
                 "matching InterviewQuestionSet. No emojis, no candidate PII."
             )
             orch = LLMOrchestrator()
-            res_obj, _ = orch.run_task(
-                task_name="interview_question_gen",
+            res_obj, _ = orch.execute_structured(
                 prompt=prompt,
                 system_prompt=system_prompt,
                 schema=InterviewQuestionSet,
+                task_name="interview_question_gen",
                 prompt_version="iq_v1",
             )
             if res_obj and res_obj.questions:

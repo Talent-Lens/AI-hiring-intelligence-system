@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AuthUser,
   CandidateRecord,
@@ -882,16 +882,25 @@ export const InviteModal: React.FC<InviteModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [results, setResults] = useState<{ label: string; email?: string; invite: InviteResult }[]>([]);
+  const initKeyRef = useRef<string | null>(null);
+  const candidateKey = candidates.map((c) => c.candidate_id).join('|');
 
   useEffect(() => {
-    if (open) {
-      setError(null);
-      setResults([]);
-      setCopiedToken(null);
-      setRoleTitle(inferRoleTitle(jobText));
-      setEmail(candidates.length === 1 ? candidates[0].candidateEmail || '' : '');
+    if (!open) {
+      initKeyRef.current = null;
+      return;
     }
-  }, [open, jobText, candidates]);
+    const nextKey = `${candidateKey}::${jobText}`;
+    if (initKeyRef.current === nextKey) return;
+    initKeyRef.current = nextKey;
+
+    setError(null);
+    setResults([]);
+    setCopiedToken(null);
+    setRoleTitle(inferRoleTitle(jobText));
+    const rawEmail = candidates.length === 1 ? candidates[0].candidateEmail || '' : '';
+    setEmail(rawEmail.split('|')[0].trim());
+  }, [open, jobText, candidateKey, candidates]);
 
   if (!open || !candidates.length) return null;
 
@@ -905,16 +914,19 @@ export const InviteModal: React.FC<InviteModalProps> = ({
 
   const send = async () => {
     setError(null);
+    const trimmedInput = email.trim();
+    if (!isBatch && trimmedInput && !/^[^\s@|]+@[^\s@|]+\.[^\s@|]+$/.test(trimmedInput)) {
+      setError('Please enter a valid candidate email address (e.g. candidate@gmail.com).');
+      return;
+    }
     setLoading(true);
     try {
       const created: { label: string; email?: string; invite: InviteResult }[] = [];
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
         const act = candidateActions?.[cand.candidate_id];
-        const candEmail =
-          !isBatch && email.trim()
-            ? email.trim()
-            : cand.candidateEmail || undefined;
+        const rawFallback = (cand.candidateEmail || '').split('|')[0].trim();
+        const candEmail = !isBatch && trimmedInput ? trimmedInput : rawFallback || undefined;
         const res = await createInterviewInvite({
           candidate_id: cand.candidate_id,
           candidate_name: cand.name,

@@ -305,9 +305,13 @@ def test_webhook_html_failure_surfaces_error_without_smtp(monkeypatch):
 def test_generate_interview_questions_uses_pii_redact(monkeypatch):
     from unittest.mock import MagicMock, patch
     from CV_Engine.interview_evaluator import generate_interview_questions
+    from NLP_Engine.core.pii_redactor import EMAIL_REGEX
+
+    m = EMAIL_REGEX.search("Header | prashanttomar7582@gmail.com|github.com/user")
+    assert m is not None and m.group(0) == "prashanttomar7582@gmail.com"
 
     mock_orch = MagicMock()
-    mock_orch.run_task.return_value = (None, {})
+    mock_orch.execute_structured.return_value = (None, {})
     monkeypatch.setenv("USE_LLM_LAYER", "true")
 
     with patch("NLP_Engine.llm.orchestrator.LLMOrchestrator", return_value=mock_orch):
@@ -317,7 +321,7 @@ def test_generate_interview_questions_uses_pii_redact(monkeypatch):
             num_questions=3,
         )
     assert len(qs) == 3
-    sent_prompt = mock_orch.run_task.call_args.kwargs["prompt"]
+    sent_prompt = mock_orch.execute_structured.call_args.kwargs["prompt"]
     assert "john@acme.com" not in sent_prompt
 
 
