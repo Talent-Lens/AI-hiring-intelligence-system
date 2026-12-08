@@ -229,3 +229,122 @@ def test_apps_script_webhook_email_delivery(monkeypatch):
     assert captured["follow_redirects"] is True
     assert captured["json"]["secret"] == "top_secret_123"
     assert captured["json"]["to"] == "candidate@example.com"
+
+
+def test_webhook_html_response_rejected_and_falls_back_to_smtp(monkeypatch):
+    from Backend.email_sender import send_transactional_email
+
+    class HtmlResp:
+        status_code = 200
+        headers = {"content-type": "text/html; charset=utf-8"}
+        text = "<!DOCTYPE html><html><title>Sign in - Google Accounts</title></html>"
+
+        def json(self):
+            raise ValueError("Not JSON")
+
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://script.google.com/macros/s/fake/exec")
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USER", "recruiter@gmail.com")
+    monkeypatch.setenv("SMTP_PASS", "app-pass")
+    monkeypatch.setattr("Backend.email_sender.httpx.post", lambda *a, **kw: HtmlResp())
+
+    smtp_called = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=15):
+            smtp_called["host"] = host
+            smtp_called["port"] = port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            smtp_called["tls"] = True
+
+        def login(self, user, pw):
+            smtp_called["user"] = user
+
+        def send_message(self, msg):
+            smtp_called["to"] = msg["To"]
+
+    monkeypatch.setattr("Backend.email_sender.smtplib.SMTP", FakeSMTP)
+    res = send_transactional_email(
+        to_email="cand@example.com",
+        subject="Invite",
+        body_text="Hello",
+    )
+    assert res == {"sent": True, "provider": "smtp", "error": None}
+    assert smtp_called["to"] == "cand@example.com"
+
+
+def test_webhook_html_failure_surfaces_error_without_smtp(monkeypatch):
+    from Backend.email_sender import send_transactional_email
+
+    class HtmlResp:
+        status_code = 200
+        headers = {"content-type": "text/html"}
+        text = "<html>Script error</html>"
+
+        def json(self):
+            raise ValueError("Not JSON")
+
+    for var in ("RESEND_API_KEY", "BREVO_API_KEY", "SENDGRID_API_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASS"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://script.google.com/macros/s/fake/exec")
+    monkeypatch.setattr("Backend.email_sender.httpx.post", lambda *a, **kw: HtmlResp())
+
+    res = send_transactional_email(to_email="cand@example.com", subject="Invite", body_text="Hello")
+    assert res["sent"] is False
+    assert "HTML instead of JSON" in (res["error"] or "")
+
+
+def test_generate_interview_questions_uses_pii_redact(monkeypatch):
+    from unittest.mock import MagicMock, patch
+    from CV_Engine.interview_evaluator import generate_interview_questions
+
+    mock_orch = MagicMock()
+    mock_orch.run_task.return_value = (None, {})
+    monkeypatch.setenv("USE_LLM_LAYER", "true")
+
+    with patch("NLP_Engine.llm.orchestrator.LLMOrchestrator", return_value=mock_orch):
+        qs = generate_interview_questions(
+            jd_text="Contact john@acme.com for FastAPI backend role",
+            candidate_decision={"competency_evaluations": [{"name": "FastAPI", "match_level": "strong", "evidence_quote": "Built APIs"}]},
+            num_questions=3,
+        )
+    assert len(qs) == 3
+    sent_prompt = mock_orch.run_task.call_args.kwargs["prompt"]
+    assert "john@acme.com" not in sent_prompt
+
+
+def test_candidate_evaluator_handles_long_raw_text_without_oserror(monkeypatch):
+    from pathlib import Path
+    from unittest.mock import MagicMock
+    from NLP_Engine.evaluation.candidate_evaluator import _resolve_existing_file, evaluate_candidate
+    from NLP_Engine.jd.jd_profile import build_deterministic_profile
+
+    monkeypatch.setenv("USE_LLM_LAYER", "true")
+    long_resume = "Jane Doe\nBackend Engineer Python FastAPI PostgreSQL Redis\n" * 40
+    assert len(long_resume) > 1000
+    assert _resolve_existing_file(long_resume) is None
+
+    orig_exists = Path.exists
+
+    def fake_exists(self):
+        if len(str(self)) > 200:
+            raise OSError(36, "File name too long")
+        return orig_exists(self)
+
+    monkeypatch.setattr(Path, "exists", fake_exists)
+    assert _resolve_existing_file("x" * 250) is None
+
+    mock_orch = MagicMock()
+    mock_orch.execute_structured.side_effect = RuntimeError("mock_stop")
+
+    jd_prof = build_deterministic_profile("Hiring Python FastAPI Backend Engineer")
+    res = evaluate_candidate(long_resume, [], jd_prof, orchestrator=mock_orch)
+    assert res.engine_mode == "legacy"

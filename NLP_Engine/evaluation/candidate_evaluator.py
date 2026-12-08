@@ -22,10 +22,23 @@ try:
 except Exception:
     _CACHED_SYSTEM_PROMPT = "You are an expert, objective technical hiring evaluator."
 
+def _resolve_existing_file(source: str) -> Optional[Path]:
+    """Safely return a Path if `source` points to a local file, guarding long text on Linux."""
+    if not source or len(source) > 512 or "\n" in source or "\r" in source:
+        return None
+    try:
+        p = Path(source)
+        if p.exists() and p.is_file():
+            return p
+    except OSError:
+        return None
+    return None
+
+
 def extract_text_from_source(source: str) -> str:
     """Reads resume text whether source is a file path or raw text string."""
-    p = Path(source)
-    if p.exists() and p.is_file():
+    p = _resolve_existing_file(source)
+    if p is not None:
         from NLP_Engine.utils import extract_text_from_file
         return extract_text_from_file(str(p))
     return source
@@ -424,7 +437,8 @@ def evaluate_candidate(
     Falls back gracefully to legacy mode if LLM is unavailable.
     """
     raw_text = extract_text_from_source(resume_path_or_text)
-    filename = Path(resume_path_or_text).name if Path(resume_path_or_text).exists() else "candidate_text"
+    src_file = _resolve_existing_file(resume_path_or_text)
+    filename = src_file.name if src_file is not None else "candidate_text"
 
     words = raw_text.split()
     word_count = len(words)
@@ -459,10 +473,9 @@ def evaluate_candidate(
 
     # 1. Redact PII (including hyperlinks embedded in docx/pdf)
     embedded_urls = []
-    p_src = Path(resume_path_or_text)
-    if p_src.exists() and p_src.is_file():
+    if src_file is not None:
         from NLP_Engine.utils import extract_hyperlinks_from_file
-        embedded_urls = extract_hyperlinks_from_file(str(p_src))
+        embedded_urls = extract_hyperlinks_from_file(str(src_file))
 
     redacted_text, pii_mapping = PIIRedactor.redact(
         raw_text,

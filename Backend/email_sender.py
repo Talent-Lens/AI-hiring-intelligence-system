@@ -60,6 +60,209 @@ def build_invite_email_html(
 </html>"""
 
 
+def _send_via_webhook(
+    webhook_url: str,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    html_body: Optional[str],
+) -> Dict[str, Any]:
+    try:
+        webhook_secret = os.getenv("MAIL_WEBHOOK_SECRET", "").strip()
+        payload: Dict[str, Any] = {
+            "secret": webhook_secret,
+            "to": to_email,
+            "subject": subject,
+            "text": body_text,
+        }
+        if html_body:
+            payload["html"] = html_body
+        resp = httpx.post(
+            webhook_url,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            follow_redirects=True,
+            timeout=20,
+        )
+        if resp.status_code not in (200, 201, 202):
+            return {
+                "sent": False,
+                "provider": "apps_script_webhook",
+                "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
+            }
+
+        raw_headers = getattr(resp, "headers", None) or {}
+        content_type = str(raw_headers.get("content-type", "") or "").lower()
+        body_text_resp = (getattr(resp, "text", "") or "").strip()
+
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                if data.get("ok") is False or data.get("sent") is False or str(data.get("status", "")).lower() in ("error", "failed"):
+                    return {
+                        "sent": False,
+                        "provider": "apps_script_webhook",
+                        "error": str(data.get("error") or data.get("message") or "Webhook rejected email request"),
+                    }
+                if data.get("error"):
+                    return {
+                        "sent": False,
+                        "provider": "apps_script_webhook",
+                        "error": str(data.get("error")),
+                    }
+                return {"sent": True, "provider": "apps_script_webhook", "error": None}
+        except Exception:
+            pass
+
+        lower_body = body_text_resp.lower()
+        if "text/html" in content_type or lower_body.startswith(("<!doctype", "<html")):
+            return {
+                "sent": False,
+                "provider": "apps_script_webhook",
+                "error": "Webhook returned HTML instead of JSON (check Apps Script web app permissions/deployment)",
+            }
+        if lower_body and not any(tok in lower_body for tok in ("ok", "sent", "success")):
+            return {
+                "sent": False,
+                "provider": "apps_script_webhook",
+                "error": f"Unexpected webhook response: {body_text_resp[:160]}",
+            }
+        return {"sent": True, "provider": "apps_script_webhook", "error": None}
+    except Exception as exc:
+        return {"sent": False, "provider": "apps_script_webhook", "error": str(exc)}
+
+
+def _send_via_resend(
+    resend_key: str,
+    from_addr: str,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    html_body: Optional[str],
+) -> Dict[str, Any]:
+    try:
+        payload: Dict[str, Any] = {"from": from_addr, "to": [to_email], "subject": subject, "text": body_text}
+        if html_body:
+            payload["html"] = html_body
+        resp = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code in (200, 201):
+            return {"sent": True, "provider": "resend", "error": None}
+        return {"sent": False, "provider": "resend", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+    except Exception as exc:
+        return {"sent": False, "provider": "resend", "error": str(exc)}
+
+
+def _send_via_brevo(
+    brevo_key: str,
+    from_addr: str,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    html_body: Optional[str],
+) -> Dict[str, Any]:
+    try:
+        parsed_name, parsed_email = parseaddr(from_addr)
+        sender_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
+        sender_name = parsed_name or "HireVision"
+        payload: Dict[str, Any] = {
+            "sender": {"name": sender_name, "email": sender_email},
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "textContent": body_text,
+        }
+        if html_body:
+            payload["htmlContent"] = html_body
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": brevo_key, "Content-Type": "application/json", "Accept": "application/json"},
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code in (200, 201, 202):
+            return {"sent": True, "provider": "brevo", "error": None}
+        return {"sent": False, "provider": "brevo", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+    except Exception as exc:
+        return {"sent": False, "provider": "brevo", "error": str(exc)}
+
+
+def _send_via_sendgrid(
+    sendgrid_key: str,
+    from_addr: str,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    html_body: Optional[str],
+) -> Dict[str, Any]:
+    try:
+        parsed_name, parsed_email = parseaddr(from_addr)
+        sg_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
+        content = [{"type": "text/plain", "value": body_text}]
+        if html_body:
+            content.append({"type": "text/html", "value": html_body})
+        payload = {
+            "personalizations": [{"to": [{"email": to_email}]}],
+            "from": {"email": sg_email, **({"name": parsed_name} if parsed_name else {})},
+            "subject": subject,
+            "content": content,
+        }
+        resp = httpx.post(
+            "https://api.sendgrid.com/v3/mail/send",
+            headers={"Authorization": f"Bearer {sendgrid_key}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code in (200, 202):
+            return {"sent": True, "provider": "sendgrid", "error": None}
+        return {"sent": False, "provider": "sendgrid", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+    except Exception as exc:
+        return {"sent": False, "provider": "sendgrid", "error": str(exc)}
+
+
+def _send_via_smtp(
+    smtp_host: str,
+    smtp_port: int,
+    smtp_user: str,
+    smtp_pass: str,
+    from_addr: str,
+    to_email: str,
+    subject: str,
+    body_text: str,
+    html_body: Optional[str],
+) -> Dict[str, Any]:
+    try:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = from_addr
+        msg["To"] = to_email
+        msg["Reply-To"] = smtp_user
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=smtp_user.split("@")[-1] if "@" in smtp_user else "hirevision.local")
+        msg.set_content(body_text)
+        if html_body:
+            msg.add_alternative(html_body, subtype="html")
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.starttls()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        return {"sent": True, "provider": "smtp", "error": None}
+    except Exception as exc:
+        return {
+            "sent": False,
+            "provider": "smtp",
+            "error": f"{exc} (Note: many cloud hosts block SMTP ports; use RESEND_API_KEY or BREVO_API_KEY over HTTPS)",
+        }
+
+
 def send_transactional_email(
     to_email: Optional[str],
     subject: str,
@@ -67,155 +270,59 @@ def send_transactional_email(
     html_body: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Sends a transactional email via HTTPS API (Resend, Brevo, SendGrid — works in HF Spaces)
-    or SMTP/SMTP_SSL fallback. Never raises on missing/blocked config.
+    Sends a transactional email via HTTPS API (Apps Script Webhook, Resend, Brevo, SendGrid)
+    with automatic fallback across remaining configured providers and SMTP/SMTP_SSL.
+    Never returns sent=True on HTML error pages or silently swallows broken provider responses.
     """
     if not to_email or "@" not in to_email:
         return {"sent": False, "provider": "none", "error": "No valid recipient email provided"}
 
+    from_addr = os.getenv("EMAIL_FROM", os.getenv("SMTP_USER", "noreply@hirevision.local")).strip()
+    attempts = []
+
     webhook_url = os.getenv("MAIL_WEBHOOK_URL", "").strip()
     if webhook_url:
-        try:
-            webhook_secret = os.getenv("MAIL_WEBHOOK_SECRET", "").strip()
-            payload: Dict[str, Any] = {
-                "secret": webhook_secret,
-                "to": to_email,
-                "subject": subject,
-                "text": body_text,
-            }
-            if html_body:
-                payload["html"] = html_body
-            resp = httpx.post(
-                webhook_url,
-                json=payload,
-                headers={"Content-Type": "application/json"},
-                follow_redirects=True,
-                timeout=20,
-            )
-            if resp.status_code in (200, 201, 202):
-                try:
-                    data = resp.json()
-                    if isinstance(data, dict) and data.get("ok") is False:
-                        return {
-                            "sent": False,
-                            "provider": "apps_script_webhook",
-                            "error": str(data.get("error") or "Webhook rejected email request"),
-                        }
-                except Exception:
-                    pass
-                return {"sent": True, "provider": "apps_script_webhook", "error": None}
-            return {
-                "sent": False,
-                "provider": "apps_script_webhook",
-                "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
-            }
-        except Exception as exc:
-            return {"sent": False, "provider": "apps_script_webhook", "error": str(exc)}
+        attempts.append(("apps_script_webhook", lambda: _send_via_webhook(webhook_url, to_email, subject, body_text, html_body)))
 
     resend_key = os.getenv("RESEND_API_KEY", "").strip()
-    from_addr = os.getenv("EMAIL_FROM", os.getenv("SMTP_USER", "noreply@hirevision.local")).strip()
     if resend_key:
-        try:
-            payload = {"from": from_addr, "to": [to_email], "subject": subject, "text": body_text}
-            if html_body:
-                payload["html"] = html_body
-            resp = httpx.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=15,
-            )
-            if resp.status_code in (200, 201):
-                return {"sent": True, "provider": "resend", "error": None}
-            return {"sent": False, "provider": "resend", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
-        except Exception as exc:
-            return {"sent": False, "provider": "resend", "error": str(exc)}
+        attempts.append(("resend", lambda: _send_via_resend(resend_key, from_addr, to_email, subject, body_text, html_body)))
 
     brevo_key = os.getenv("BREVO_API_KEY", "").strip()
     if brevo_key:
-        try:
-            parsed_name, parsed_email = parseaddr(from_addr)
-            sender_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
-            sender_name = parsed_name or "HireVision"
-            payload: Dict[str, Any] = {
-                "sender": {"name": sender_name, "email": sender_email},
-                "to": [{"email": to_email}],
-                "subject": subject,
-                "textContent": body_text,
-            }
-            if html_body:
-                payload["htmlContent"] = html_body
-            resp = httpx.post(
-                "https://api.brevo.com/v3/smtp/email",
-                headers={"api-key": brevo_key, "Content-Type": "application/json", "Accept": "application/json"},
-                json=payload,
-                timeout=15,
-            )
-            if resp.status_code in (200, 201, 202):
-                return {"sent": True, "provider": "brevo", "error": None}
-            return {"sent": False, "provider": "brevo", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
-        except Exception as exc:
-            return {"sent": False, "provider": "brevo", "error": str(exc)}
+        attempts.append(("brevo", lambda: _send_via_brevo(brevo_key, from_addr, to_email, subject, body_text, html_body)))
 
     sendgrid_key = os.getenv("SENDGRID_API_KEY", "").strip()
     if sendgrid_key:
-        try:
-            parsed_name, parsed_email = parseaddr(from_addr)
-            sg_email = parsed_email if "@" in parsed_email else (os.getenv("SMTP_USER", "").strip() or "noreply@hirevision.local")
-            content = [{"type": "text/plain", "value": body_text}]
-            if html_body:
-                content.append({"type": "text/html", "value": html_body})
-            payload = {
-                "personalizations": [{"to": [{"email": to_email}]}],
-                "from": {"email": sg_email, **({"name": parsed_name} if parsed_name else {})},
-                "subject": subject,
-                "content": content,
-            }
-            resp = httpx.post(
-                "https://api.sendgrid.com/v3/mail/send",
-                headers={"Authorization": f"Bearer {sendgrid_key}", "Content-Type": "application/json"},
-                json=payload,
-                timeout=15,
-            )
-            if resp.status_code in (200, 202):
-                return {"sent": True, "provider": "sendgrid", "error": None}
-            return {"sent": False, "provider": "sendgrid", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
-        except Exception as exc:
-            return {"sent": False, "provider": "sendgrid", "error": str(exc)}
+        attempts.append(("sendgrid", lambda: _send_via_sendgrid(sendgrid_key, from_addr, to_email, subject, body_text, html_body)))
 
     smtp_host = os.getenv("SMTP_HOST", "").strip()
     smtp_user = os.getenv("SMTP_USER", "").strip()
     smtp_pass = os.getenv("SMTP_PASS", "").strip()
     smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
     if smtp_host and smtp_user and smtp_pass:
-        try:
-            msg = EmailMessage()
-            msg["Subject"] = subject
-            msg["From"] = from_addr
-            msg["To"] = to_email
-            msg["Reply-To"] = smtp_user
-            msg["Date"] = formatdate(localtime=True)
-            msg["Message-ID"] = make_msgid(domain=smtp_user.split("@")[-1] if "@" in smtp_user else "hirevision.local")
-            msg.set_content(body_text)
-            if html_body:
-                msg.add_alternative(html_body, subtype="html")
-            if smtp_port == 465:
-                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
-                    server.login(smtp_user, smtp_pass)
-                    server.send_message(msg)
-            else:
-                with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                    server.starttls()
-                    server.login(smtp_user, smtp_pass)
-                    server.send_message(msg)
-            return {"sent": True, "provider": "smtp", "error": None}
-        except Exception as exc:
-            return {"sent": False, "provider": "smtp", "error": f"{exc} (Note: many cloud hosts block SMTP ports; use RESEND_API_KEY or BREVO_API_KEY over HTTPS)"}
+        attempts.append(("smtp", lambda: _send_via_smtp(smtp_host, smtp_port, smtp_user, smtp_pass, from_addr, to_email, subject, body_text, html_body)))
+
+    if not attempts:
+        return {
+            "sent": False,
+            "provider": "none",
+            "error": "Email delivery not configured (set RESEND_API_KEY / BREVO_API_KEY in Space Secrets for cloud, or SMTP_* locally)",
+        }
+
+    errors = []
+    last_provider = attempts[-1][0]
+    for provider_name, fn in attempts:
+        res = fn()
+        if res.get("sent"):
+            return res
+        last_provider = provider_name
+        errors.append(f"{provider_name}: {res.get('error')}")
 
     return {
         "sent": False,
-        "provider": "none",
-        "error": "Email delivery not configured (set RESEND_API_KEY / BREVO_API_KEY in Space Secrets for cloud, or SMTP_* locally)",
+        "provider": last_provider,
+        "error": "; ".join(errors),
     }
 
 

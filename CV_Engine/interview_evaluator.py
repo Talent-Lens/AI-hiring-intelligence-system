@@ -218,7 +218,7 @@ def generate_interview_questions(
             from NLP_Engine.core.pii_redactor import PIIRedactor
 
             dec = candidate_decision or {}
-            redacted_jd, _ = PIIRedactor.redact_text(jd_text or "")
+            redacted_jd, _ = PIIRedactor.redact(jd_text or "")
             summary_payload = {
                 "jd_excerpt": redacted_jd[:1200],
                 "strengths": dec.get("strengths", [])[:3],
@@ -227,7 +227,7 @@ def generate_interview_questions(
                     {
                         "competency": ev.get("name"),
                         "match_level": ev.get("match_level"),
-                        "quote": PIIRedactor.redact_text(ev.get("evidence_quote", ""))[0][:180]
+                        "quote": PIIRedactor.redact(ev.get("evidence_quote", ""))[0][:180]
                     }
                     for ev in (dec.get("competency_evaluations") or [])[:6]
                     if isinstance(ev, dict)
