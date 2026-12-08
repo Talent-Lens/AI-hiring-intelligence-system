@@ -1,13 +1,25 @@
+import json
 from fastapi.testclient import TestClient
+
 from Backend.main import app, job_service
 from NLP_Engine.jobs.job_store import JobStore
+
+
+def _signup_headers(client: TestClient, email: str = "e2e_recruiter@hirevision.test") -> tuple:
+    r = client.post(
+        "/auth/signup",
+        json={"name": "E2E Recruiter", "email": email, "company": "HireVision", "password": "password123"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    return {"Authorization": f"Bearer {body['token']}"}, body["user"]
 
 
 def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch):
     monkeypatch.setattr(job_service, "store", JobStore(db_path=tmp_path / "test_interviews.db"))
     client = TestClient(app)
+    headers, _user = _signup_headers(client)
 
-    # 1. Recruiter invites shortlisted candidate
     invite_payload = {
         "job_id": "test_e2e_job",
         "candidate_id": "cand_e2e_1",
@@ -46,15 +58,16 @@ def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch
             },
         },
     }
-    r_inv = client.post("/interviews/invite", json=invite_payload)
+    r_inv = client.post("/interviews/invite", json=invite_payload, headers=headers)
     assert r_inv.status_code == 200
     d_inv = r_inv.json()
     token = d_inv["token"]
+    assert len(token) >= 32
     assert d_inv["status"] == "invited"
     assert len(d_inv["questions"]) >= 3
     assert f"/?interview={token}" in d_inv["invite_url"]
 
-    # 2. Candidate opens portal (must NOT expose recruiter fit_score or tiers)
+    # Candidate opens portal using only the cryptographic interview token
     r_get = client.get(f"/interviews/{token}")
     assert r_get.status_code == 200
     d_get = r_get.json()
@@ -63,14 +76,12 @@ def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch
     assert "nlp_snapshot" not in d_get
     assert len(d_get["questions"]) == len(d_inv["questions"])
 
-    # 3. Candidate submits multi-question answers
     transcripts = [
         "I used Redis SET NX EX locks with TTL and idempotency keys to prevent duplicate dispatches under concurrency.",
         "In my FastAPI project, I designed Pydantic schemas, connection pooling, and 219 automated Pytest and Vitest tests.",
         "I break down ambiguous tasks into milestones, define acceptance criteria, and write integration tests first.",
         "I caught a CORS and fail-open scoring bug in review and added fail-closed checks with regression tests.",
     ][: len(d_get["questions"])]
-    import json
 
     r_sub = client.post(
         f"/interviews/{token}/submit",
@@ -83,14 +94,14 @@ def test_async_interview_invite_portal_submit_and_decision(tmp_path, monkeypatch
     assert "final_hiring_score" in d_sub["final_verdict"]
     assert "pre_interview_nlp_score" in d_sub["final_verdict"]
 
-    # 4. Recruiter lists job interviews and saves final decision
-    r_list = client.get("/interviews/job/test_e2e_job")
+    r_list = client.get("/interviews/job/test_e2e_job", headers=headers)
     assert r_list.status_code == 200
     assert any(iv["token"] == token and iv["status"] == "completed" for iv in r_list.json()["interviews"])
 
     r_dec = client.post(
         f"/interviews/{token}/decision",
         json={"decision": "proceed", "notes": "Strong technical depth verified."},
+        headers=headers,
     )
     assert r_dec.status_code == 200
     assert r_dec.json()["recruiter_decision"] == "proceed"
@@ -100,27 +111,24 @@ def test_recruiter_auth_signup_login_and_me(tmp_path, monkeypatch):
     monkeypatch.setattr(job_service, "store", JobStore(db_path=tmp_path / "test_auth.db"))
     client = TestClient(app)
 
-    # 1. Signup
     r_su = client.post(
         "/auth/signup",
         json={"name": "Pranjal", "email": "hirevision1803@gmail.com", "company": "HireVision", "password": "secret123"},
     )
     assert r_su.status_code == 200
-    tok = r_su.json()["token"]
+    assert r_su.json()["token"]
+    assert r_su.json()["refresh_token"]
     assert r_su.json()["user"]["email"] == "hirevision1803@gmail.com"
 
-    # 2. Duplicate signup rejected
     r_dup = client.post(
         "/auth/signup",
         json={"name": "Pranjal", "email": "hirevision1803@gmail.com", "company": "HireVision", "password": "secret123"},
     )
     assert r_dup.status_code == 409
 
-    # 3. Wrong password rejected
     r_bad = client.post("/auth/login", json={"email": "hirevision1803@gmail.com", "password": "wrong"})
     assert r_bad.status_code == 401
 
-    # 4. Login + /auth/me
     r_li = client.post("/auth/login", json={"email": "hirevision1803@gmail.com", "password": "secret123"})
     assert r_li.status_code == 200
     tok2 = r_li.json()["token"]
@@ -129,7 +137,6 @@ def test_recruiter_auth_signup_login_and_me(tmp_path, monkeypatch):
     assert r_me.status_code == 200
     assert r_me.json()["user"]["name"] == "Pranjal"
 
-    # 5. Forgot password -> reset password -> login with new password (mock mail off so dev code previews locally)
     monkeypatch.setattr(
         "Backend.main.send_transactional_email",
         lambda **kwargs: {"sent": False, "provider": "none", "error": None},
@@ -160,10 +167,11 @@ def test_demo_interviews_seed_and_invite_notes_persistence(tmp_path, monkeypatch
     store = JobStore(db_path=tmp_path / "test_demo_seed.db")
     monkeypatch.setattr(job_service, "store", store)
     client = TestClient(app)
+    headers, user = _signup_headers(client, email="seed_owner@hirevision.test")
 
-    seeded = store.seed_demo_interviews_if_empty()
+    seeded = store.seed_demo_interviews_if_empty(owner_user_id=user["id"])
     assert seeded == 4
-    r_all = client.get("/interviews/all")
+    r_all = client.get("/interviews/all", headers=headers)
     assert r_all.status_code == 200
     assert len(r_all.json()["interviews"]) == 4
 
@@ -177,6 +185,7 @@ def test_demo_interviews_seed_and_invite_notes_persistence(tmp_path, monkeypatch
             "recruiter_notes": "Check Redis concurrency depth.",
             "convergence_action": "shortlist",
         },
+        headers=headers,
     )
     assert r_inv.status_code == 200
     tok = r_inv.json()["token"]

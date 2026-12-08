@@ -20,9 +20,86 @@ const COORDS: readonly [number, number][] = [
   [0.46, 0.26],
 ];
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('hv_auth_token') : null;
+const ACCESS_KEY = 'hv_auth_token';
+const REFRESH_KEY = 'hv_refresh_token';
+
+let activeRefreshPromise: Promise<string | null> | null = null;
+
+export function getAccessToken(): string | null {
+  return typeof localStorage !== 'undefined' ? localStorage.getItem(ACCESS_KEY) : null;
+}
+
+export function setAuthTokens(accessToken: string, refreshToken?: string | null): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(ACCESS_KEY, accessToken);
+  if (refreshToken) {
+    localStorage.setItem(REFRESH_KEY, refreshToken);
+  }
+}
+
+export function clearAuthTokens(): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
+}
+
+function getAuthHeaders(tokenOverride?: string | null): Record<string, string> {
+  const token = tokenOverride ?? getAccessToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (typeof localStorage === 'undefined') return null;
+  const rt = localStorage.getItem(REFRESH_KEY);
+  if (!rt) return null;
+
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = (async () => {
+      try {
+        const res = await fetch('/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: rt }),
+        });
+        if (!res.ok) {
+          clearAuthTokens();
+          return null;
+        }
+        const data = (await res.json()) as { token?: string; refresh_token?: string };
+        if (data.token) {
+          setAuthTokens(data.token, data.refresh_token);
+          return data.token;
+        }
+        clearAuthTokens();
+        return null;
+      } catch {
+        return null;
+      } finally {
+        activeRefreshPromise = null;
+      }
+    })();
+  }
+  return activeRefreshPromise;
+}
+
+async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const buildHeaders = (tok?: string | null) => {
+    const h = new Headers(init.headers || undefined);
+    const auth = getAuthHeaders(tok);
+    if (auth.Authorization) {
+      h.set('Authorization', auth.Authorization);
+    }
+    return h;
+  };
+
+  let res = await fetch(input, { ...init, headers: buildHeaders() });
+  if (res.status === 401) {
+    const nextTok = await refreshAccessToken();
+    if (nextTok) {
+      res = await fetch(input, { ...init, headers: buildHeaders(nextTok) });
+    }
+  }
+  return res;
 }
 
 async function readJsonSafe<T>(res: Response): Promise<T> {
@@ -144,7 +221,7 @@ export function normalizeCandidates(rawList: Record<string, unknown>[]): Candida
 
     return {
       candidate_id: String(c.candidate_id || `cand_${idx + 1}`),
-      name: String(c.candidate_name || c.filename || `Candidate ${idx + 1}`),
+      name: String(c.display_name || c.candidate_name || c.filename || `Candidate ${idx + 1}`),
       scores: [sem, rule, expScore],
       interviewScore: 84,
       visualScore: 85,
@@ -180,24 +257,50 @@ export function normalizeCandidates(rawList: Record<string, unknown>[]): Candida
 export async function loginOrSignup(
   mode: 'login' | 'signup',
   payload: { email: string; password: string; name?: string; company?: string }
-): Promise<{ token: string; user: AuthUser }> {
+): Promise<{ token: string; refresh_token?: string; user: AuthUser }> {
   const endpoint = mode === 'signup' ? '/auth/signup' : '/auth/login';
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await readJsonSafe<{ token?: string; user?: AuthUser; error?: string }>(res);
+  const data = await readJsonSafe<{ token?: string; refresh_token?: string; user?: AuthUser; error?: string }>(res);
   if (!res.ok || !data.token || !data.user) {
     throw new Error(data.error || `Authentication failed (${res.status})`);
   }
-  return { token: data.token, user: data.user };
+  setAuthTokens(data.token, data.refresh_token);
+  return { token: data.token, refresh_token: data.refresh_token, user: data.user };
+}
+
+export async function logoutSession(): Promise<void> {
+  const rt = typeof localStorage !== 'undefined' ? localStorage.getItem(REFRESH_KEY) : null;
+  try {
+    if (getAccessToken()) {
+      await fetch('/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+    }
+  } catch {
+    // ignore network errors on sign out
+  } finally {
+    clearAuthTokens();
+  }
 }
 
 export async function fetchCurrentUser(token: string): Promise<AuthUser | null> {
-  const res = await fetch('/auth/me', {
+  let res = await fetch('/auth/me', {
     headers: { Authorization: `Bearer ${token}` },
   });
+  if (res.status === 401) {
+    const nextTok = await refreshAccessToken();
+    if (nextTok) {
+      res = await fetch('/auth/me', {
+        headers: { Authorization: `Bearer ${nextTok}` },
+      });
+    }
+  }
   if (!res.ok) return null;
   const data = await readJsonSafe<{ user?: AuthUser }>(res);
   return data.user || null;
@@ -243,32 +346,208 @@ export async function confirmPasswordReset(payload: {
   code: string;
   challenge_token: string;
   new_password: string;
-}): Promise<{ token: string; user: AuthUser }> {
+}): Promise<{ token: string; refresh_token?: string; user: AuthUser }> {
   const res = await fetch('/auth/reset-password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await readJsonSafe<{ token?: string; user?: AuthUser; error?: string }>(res);
+  const data = await readJsonSafe<{ token?: string; refresh_token?: string; user?: AuthUser; error?: string }>(res);
   if (!res.ok || !data.token || !data.user) {
     throw new Error(data.error || `Password reset failed (${res.status})`);
   }
-  return { token: data.token, user: data.user };
+  setAuthTokens(data.token, data.refresh_token);
+  return { token: data.token, refresh_token: data.refresh_token, user: data.user };
+}
+
+interface PresignResponse {
+  mode: string;
+  upload_url: string;
+  storage_key: string;
+  content_type: string;
+}
+
+async function presignAndUploadResume(file: File): Promise<{ storage_key: string; filename: string } | null> {
+  try {
+    const presignRes = await authFetch('/uploads/presign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        purpose: 'resume',
+        size_bytes: file.size,
+      }),
+    });
+    if (!presignRes.ok) return null;
+    const meta = await readJsonSafe<PresignResponse>(presignRes);
+    const putRes = await fetch(meta.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': meta.content_type },
+      body: file,
+    });
+    if (!putRes.ok) return null;
+    return { storage_key: meta.storage_key, filename: file.name };
+  } catch {
+    return null;
+  }
+}
+
+async function presignAndUploadRecording(
+  token: string,
+  blob: Blob,
+  filename: string
+): Promise<string | null> {
+  try {
+    const presignRes = await fetch(`/interviews/${encodeURIComponent(token)}/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename, size_bytes: blob.size }),
+    });
+    if (!presignRes.ok) return null;
+    const meta = await readJsonSafe<PresignResponse>(presignRes);
+    const putRes = await fetch(meta.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': meta.content_type },
+      body: blob,
+    });
+    if (!putRes.ok) return null;
+    return meta.storage_key;
+  } catch {
+    return null;
+  }
+}
+
+export interface JobProgressEvent {
+  event: string;
+  job_id: string;
+  status: string;
+  progress: number;
+  total_resumes?: number;
+  completed_resumes?: number;
+  failed_resumes?: number;
+}
+
+export async function streamJobEvents(
+  jobId: string,
+  onEvent: (ev: JobProgressEvent) => void
+): Promise<void> {
+  const res = await authFetch(`/screen-jobs/${encodeURIComponent(jobId)}/events`);
+  if (!res.ok || !res.body) {
+    throw new Error(`Failed to open SSE stream (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() || '';
+    for (const frame of frames) {
+      const dataLines = frame
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trim());
+      if (!dataLines.length) continue;
+      try {
+        const parsed = JSON.parse(dataLines.join('\n')) as JobProgressEvent;
+        onEvent(parsed);
+        if (parsed.status === 'completed' || parsed.status === 'cancelled' || parsed.status === 'failed') {
+          return;
+        }
+      } catch {
+        // ignore keep-alive or malformed frame
+      }
+    }
+  }
 }
 
 export async function scoreResumes(
   files: File[],
-  jobText: string
+  jobText: string,
+  onProgress?: (ev: JobProgressEvent) => void
 ): Promise<ScreeningResponse> {
-  const fd = new FormData();
-  files.forEach((f) => fd.append('resumes', f));
-  fd.append('job_text', jobText.trim());
+  const uploadedRefs = await Promise.all(files.map((f) => presignAndUploadResume(f)));
+  const allPresigned = uploadedRefs.every((r) => r !== null);
 
-  const res = await fetch('/resume-scoring/', {
-    method: 'POST',
-    headers: getAuthHeaders(),
-    body: fd,
-  });
+  // Bulk async queue + SSE path for >5 resumes
+  if (files.length > 5) {
+    let createRes: Response;
+    if (allPresigned) {
+      createRes = await authFetch('/screen-jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          job_text: jobText.trim(),
+          storage_keys: uploadedRefs,
+        }),
+      });
+    } else {
+      const fd = new FormData();
+      files.forEach((f) => fd.append('files', f));
+      fd.append('job_text', jobText.trim());
+      createRes = await authFetch('/screen-jobs', { method: 'POST', body: fd });
+    }
+    const created = await readJsonSafe<{ job_id?: string; error?: string }>(createRes);
+    if (!createRes.ok || !created.job_id) {
+      throw new Error(created.error || `Failed to create screening job (${createRes.status})`);
+    }
+    try {
+      await streamJobEvents(created.job_id, (ev) => onProgress?.(ev));
+    } catch {
+      // Fallback poll until completed if SSE dropped
+      for (let i = 0; i < 120; i++) {
+        const stRes = await authFetch(`/screen-jobs/${encodeURIComponent(created.job_id)}`);
+        if (stRes.ok) {
+          const st = await readJsonSafe<JobProgressEvent>(stRes);
+          onProgress?.(st);
+          if (st.status === 'completed' || st.status === 'cancelled' || st.status === 'failed') break;
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    const resResp = await authFetch(`/screen-jobs/${encodeURIComponent(created.job_id)}/results`);
+    const resData = await readJsonSafe<{
+      results?: Record<string, unknown>[];
+      pool_summary?: PoolSummary;
+      error?: string;
+    }>(resResp);
+    if (!resResp.ok || resData.error) {
+      throw new Error(resData.error || `Failed to fetch screening results (${resResp.status})`);
+    }
+    const raw = resData.results || [];
+    if (!raw.length) {
+      throw new Error('No valid resumes could be parsed.');
+    }
+    return {
+      candidates: normalizeCandidates(raw),
+      pool: resData.pool_summary || null,
+      parseFailures: resData.pool_summary?.parse_failures || [],
+    };
+  }
+
+  let res: Response;
+  if (allPresigned) {
+    res = await authFetch('/resume-scoring/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        job_text: jobText.trim(),
+        storage_keys: (uploadedRefs as { storage_key: string; filename: string }[]).map((r) => r.storage_key),
+      }),
+    });
+  } else {
+    const fd = new FormData();
+    files.forEach((f) => fd.append('resumes', f));
+    fd.append('job_text', jobText.trim());
+    res = await authFetch('/resume-scoring/', {
+      method: 'POST',
+      body: fd,
+    });
+  }
+
   const data = await readJsonSafe<{
     results?: Record<string, unknown>[];
     ranked_candidates?: Record<string, unknown>[];
@@ -323,7 +602,7 @@ export async function analyzeInterviewResponse(params: {
     fd.append('audio', params.audioBlob, 'candidate_audio.webm');
   }
 
-  const res = await fetch('/analyze-video-interview/', { method: 'POST', body: fd });
+  const res = await authFetch('/analyze-video-interview/', { method: 'POST', body: fd });
   const data = await readJsonSafe<InterviewAnalysisResponse & { error?: string }>(res);
   if (!res.ok || data.error) {
     throw new Error(data.error || `Interview evaluation failed (${res.status})`);
@@ -342,9 +621,9 @@ export async function createInterviewInvite(payload: {
   convergence_action?: string;
   base_url?: string;
 }): Promise<InviteResult> {
-  const res = await fetch('/interviews/invite', {
+  const res = await authFetch('/interviews/invite', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...payload,
       base_url: payload.base_url || window.location.origin,
@@ -375,18 +654,46 @@ export async function submitPortalInterview(
     recordings: (Blob | null)[];
   }
 ): Promise<{ status: string; final_verdict?: Record<string, unknown> }> {
-  const fd = new FormData();
-  fd.append('transcripts_json', JSON.stringify(params.transcripts));
-  fd.append('is_written', params.isWritten ? 'true' : 'false');
-  fd.append('proctoring_events_json', JSON.stringify(params.proctoringEvents));
-  params.recordings.forEach((blob, idx) => {
-    if (blob) fd.append('videos', blob, `q_${idx + 1}.webm`);
-  });
+  const nonNullRecordings = params.recordings
+    .map((blob, idx) => (blob ? { blob, idx } : null))
+    .filter((item): item is { blob: Blob; idx: number } => item !== null);
 
-  const res = await fetch(`/interviews/${encodeURIComponent(token)}/submit`, {
-    method: 'POST',
-    body: fd,
-  });
+  let recordingKeys: string[] = [];
+  if (!params.isWritten && nonNullRecordings.length > 0) {
+    const uploaded = await Promise.all(
+      nonNullRecordings.map(({ blob, idx }) => presignAndUploadRecording(token, blob, `q_${idx + 1}.webm`))
+    );
+    if (uploaded.every((k) => k !== null)) {
+      recordingKeys = uploaded as string[];
+    }
+  }
+
+  let res: Response;
+  if (params.isWritten || recordingKeys.length === nonNullRecordings.length) {
+    res = await fetch(`/interviews/${encodeURIComponent(token)}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcripts: params.transcripts,
+        is_written: params.isWritten,
+        proctoring_events: params.proctoringEvents,
+        recording_keys: recordingKeys,
+      }),
+    });
+  } else {
+    const fd = new FormData();
+    fd.append('transcripts_json', JSON.stringify(params.transcripts));
+    fd.append('is_written', params.isWritten ? 'true' : 'false');
+    fd.append('proctoring_events_json', JSON.stringify(params.proctoringEvents));
+    params.recordings.forEach((blob, idx) => {
+      if (blob) fd.append('videos', blob, `q_${idx + 1}.webm`);
+    });
+    res = await fetch(`/interviews/${encodeURIComponent(token)}/submit`, {
+      method: 'POST',
+      body: fd,
+    });
+  }
+
   const data = await readJsonSafe<{ status: string; final_verdict?: Record<string, unknown>; error?: string }>(res);
   if (!res.ok || data.error) {
     throw new Error(data.error || `Portal submission failed (${res.status})`);
@@ -395,7 +702,8 @@ export async function submitPortalInterview(
 }
 
 export async function fetchAllInterviews(): Promise<StoredInterviewSummary[]> {
-  const res = await fetch('/interviews/all', { headers: getAuthHeaders() });
+  const res = await authFetch('/interviews/all');
+  if (!res.ok) return [];
   const data = await readJsonSafe<{ interviews?: StoredInterviewSummary[] }>(res);
   return data.interviews || [];
 }
@@ -405,9 +713,9 @@ export async function saveInterviewDecision(
   decision: string,
   notes: string
 ): Promise<void> {
-  const res = await fetch(`/interviews/${encodeURIComponent(token)}/decision`, {
+  const res = await authFetch(`/interviews/${encodeURIComponent(token)}/decision`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ decision, notes }),
   });
   if (!res.ok) throw new Error(`Failed to save decision (${res.status})`);

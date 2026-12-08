@@ -1,10 +1,11 @@
+import hashlib
 import os
-import re
 import threading
 import yaml
 import logging
+import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
-from NLP_Engine.skill_gap_analyzer import analyze_skill_gap
+from Backend.redis_client import BoundedInMemoryTTL, redis_get_json, redis_set_json
 from NLP_Engine.skill_synonyms import normalize_skills
 from NLP_Engine.skill_similarity import find_semantic_skill_matches
 from NLP_Engine.explanation_engine import generate_candidate_insights
@@ -40,32 +41,75 @@ from NLP_Engine.jd.sufficiency import compute_jd_sufficiency
 from NLP_Engine.model_singleton import get_model
 
 # ----------------------------
-# SEMANTIC SCORE
+# SEMANTIC SCORE (Chunked + Redis TTL Cached)
 # ----------------------------
-_job_embedding_cache = {}
-_resume_embedding_cache = {}
+_local_embedding_cache = BoundedInMemoryTTL(maxsize=512)
 _embedding_cache_lock = threading.Lock()
+_EMB_CACHE_TTL_SECONDS = 7 * 86400
+
+
+def _chunk_for_embedding(text: str, chunk_words: int = 120, overlap_words: int = 25):
+    """Splits long text into overlapping ~120-word windows so content past 256 tokens is never truncated."""
+    words = str(text or "").split()
+    if not words:
+        return [""]
+    if len(words) <= chunk_words:
+        return [" ".join(words)]
+    stride = max(1, chunk_words - overlap_words)
+    chunks = []
+    for start in range(0, len(words), stride):
+        window = words[start : start + chunk_words]
+        if window:
+            chunks.append(" ".join(window))
+        if start + chunk_words >= len(words):
+            break
+    return chunks
+
+
+def _get_chunk_embeddings(text: str):
+    norm_text = str(text or "")
+    digest = hashlib.sha256(norm_text.encode("utf-8")).hexdigest()
+    cache_key = f"emb:v2:{digest}"
+
+    cached = redis_get_json(cache_key)
+    if cached is not None:
+        return np.asarray(cached, dtype=np.float32)
+
+    with _embedding_cache_lock:
+        mem_hit = _local_embedding_cache.get(cache_key)
+    if mem_hit is not None:
+        return mem_hit
+
+    model = get_model()
+    chunks = _chunk_for_embedding(norm_text)
+    embeddings = np.asarray(
+        model.encode(chunks, batch_size=32, convert_to_tensor=False, show_progress_bar=False),
+        dtype=np.float32,
+    )
+    if embeddings.ndim == 1:
+        embeddings = embeddings.reshape(1, -1)
+
+    with _embedding_cache_lock:
+        _local_embedding_cache.set(cache_key, embeddings, ttl_seconds=_EMB_CACHE_TTL_SECONDS)
+    redis_set_json(cache_key, embeddings.tolist(), ttl_seconds=_EMB_CACHE_TTL_SECONDS)
+    return embeddings
+
 
 def compute_semantic_score(job_text, resume_text):
-    model = get_model()
-    with _embedding_cache_lock:
-        job_embedding = _job_embedding_cache.get(job_text)
-    if job_embedding is None:
-        job_embedding = model.encode(job_text, convert_to_tensor=False, show_progress_bar=False)
-        with _embedding_cache_lock:
-            _job_embedding_cache[job_text] = job_embedding
+    job_embeddings = _get_chunk_embeddings(job_text)
+    resume_embeddings = _get_chunk_embeddings(resume_text)
 
-    with _embedding_cache_lock:
-        resume_embedding = _resume_embedding_cache.get(resume_text)
-    if resume_embedding is None:
-        resume_embedding = model.encode(resume_text, convert_to_tensor=False, show_progress_bar=False)
-        with _embedding_cache_lock:
-            _resume_embedding_cache[resume_text] = resume_embedding
-
-    similarity = cosine_similarity(
-        [job_embedding],
-        [resume_embedding]
-    )[0][0]
+    sim_matrix = np.asarray(cosine_similarity(job_embeddings, resume_embeddings), dtype=np.float32)
+    if sim_matrix.size == 0:
+        return 0.0
+    if sim_matrix.shape == (1, 1):
+        similarity = float(sim_matrix[0][0])
+    else:
+        # Per-JD-chunk best alignment across ALL resume chunks (captures page 2+ skills cleanly)
+        row_maxes = np.max(sim_matrix, axis=1)
+        top_k = max(1, (len(row_maxes) + 1) // 2)
+        top_sorted = np.sort(row_maxes)[::-1][:top_k]
+        similarity = float(0.35 * float(np.max(row_maxes)) + 0.65 * float(np.mean(top_sorted)))
 
     return float(max(0.0, min(1.0, similarity)))
 

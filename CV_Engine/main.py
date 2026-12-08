@@ -30,6 +30,28 @@ def _try_load_mediapipe_face_mesh():
     return None
 
 
+def _try_load_mediapipe_object_detector():
+    model_path = (os.getenv("CV_OBJECT_DETECTOR_MODEL") or "").strip()
+    if not model_path or not os.path.exists(model_path):
+        return None
+    try:
+        mp = importlib.import_module("mediapipe")
+        BaseOptions = mp.tasks.BaseOptions
+        ObjectDetector = mp.tasks.vision.ObjectDetector
+        ObjectDetectorOptions = mp.tasks.vision.ObjectDetectorOptions
+        RunningMode = mp.tasks.vision.RunningMode
+        options = ObjectDetectorOptions(
+            base_options=BaseOptions(model_asset_path=model_path),
+            running_mode=RunningMode.IMAGE,
+            max_results=5,
+            score_threshold=0.45,
+            category_allowlist=["cell phone"],
+        )
+        return ObjectDetector.create_from_options(options)
+    except Exception:
+        return None
+
+
 def _analyze_frame_with_mediapipe(frame_rgb, face_mesh):
     """Returns (num_faces, is_eye_contact, is_forward, is_extreme_sideways, is_looking_down) using MediaPipe FaceMesh."""
     res = face_mesh.process(frame_rgb)
@@ -280,12 +302,14 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
 
     detector = FaceDetector()
     face_mesh = _try_load_mediapipe_face_mesh()
+    obj_detector = _try_load_mediapipe_object_detector()
 
     total_frames = 0
     single_face_frames = 0
     any_face_frames = 0
     multi_face_frames = 0
     phone_detected_frames = 0
+    mp_phone_frames = 0
     phone_signatures = []
     eye_contact_frames = 0
     downward_gaze_frames = 0
@@ -301,19 +325,33 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
             total_frames += 1
 
             faces, gray = detector.detect_faces(frame)
-            phone_hit, phone_ev = detect_phone_with_evidence(frame, faces=faces)
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            phone_hit, phone_ev = False, None
+            if obj_detector is not None:
+                try:
+                    mp = importlib.import_module("mediapipe")
+                    mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+                    det_res = obj_detector.detect(mp_img)
+                    if det_res and getattr(det_res, "detections", None):
+                        phone_hit = True
+                        mp_phone_frames += 1
+                        phone_ev = {"signature": "mediapipe_cell_phone"}
+                except Exception:
+                    pass
+            if not phone_hit:
+                phone_hit, phone_ev = detect_phone_with_evidence(frame, faces=faces)
+
             if phone_hit:
                 phone_detected_frames += 1
                 if phone_ev:
                     phone_signatures.append(phone_ev["signature"])
 
             if face_mesh is not None:
-                frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 n_faces, mp_eye, mp_fwd, mp_extreme_side, mp_down = _analyze_frame_with_mediapipe(frame_rgb, face_mesh)
-                effective_faces = max(n_faces, len(faces))
-                if effective_faces > 1:
-                    multi_face_frames += 1
-                if effective_faces >= 1:
+                if n_faces >= 1:
+                    effective_faces = max(n_faces, len(faces))
+                    if effective_faces > 1:
+                        multi_face_frames += 1
                     any_face_frames += 1
                     if effective_faces == 1:
                         single_face_frames += 1
@@ -392,35 +430,50 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                 face_mesh.close()
             except Exception:
                 pass
+        if obj_detector is not None:
+            try:
+                obj_detector.close()
+            except Exception:
+                pass
 
     min_multi_frames = 1 if total_frames <= 3 else 2
     multi_face_detected = multi_face_frames >= min_multi_frames
-    phone_detected = phone_detected_frames >= (1 if total_frames <= 3 else max(2, int(total_frames * 0.20)))
+    raw_phone_threshold = 1 if total_frames <= 3 else max(2, int(total_frames * 0.20))
+    if is_recorded_file:
+        # In recorded videos, contour phone candidates require validated backing signals
+        # (MediaPipe detector, gaze/multi-face anomaly, or >=40% persistent presence)
+        has_corroboration = (
+            mp_phone_frames > 0
+            or downward_gaze_frames >= 2
+            or multi_face_frames >= 2
+            or extreme_sideways_frames >= 2
+            or phone_detected_frames >= max(3, int(total_frames * 0.40))
+        )
+        phone_detected = (phone_detected_frames >= raw_phone_threshold) and has_corroboration
+    else:
+        phone_detected = phone_detected_frames >= raw_phone_threshold
 
     if total_frames == 0 or (any_face_frames == 0 and eye_contact_frames == 0 and forward_count == 0):
         early_flags = []
         proctoring_evidence = []
-        if is_recorded_file or is_frame_list:
-            if total_frames == 0:
-                early_flags.append("Video stream unreadable or empty (0 frames decoded)")
-                proctoring_evidence.append({
-                    "code": "unreadable_video",
-                    "severity": "warning",
-                    "frames_observed": 0,
-                    "total_frames": 0,
-                    "verified_reason": "No video frames could be decoded from the uploaded recording.",
-                })
-            else:
-                early_flags.append(f"Candidate left camera frame / No face detected (0/{total_frames} frames)")
-                proctoring_evidence.append({
-                    "code": "no_face_detected",
-                    "severity": "critical",
-                    "frames_observed": total_frames,
-                    "total_frames": total_frames,
-                    "verified_reason": f"No face was detected across all {total_frames} analyzed frames.",
-                })
+        if total_frames == 0:
+            early_flags.append("Video stream unreadable or empty (0 frames decoded)")
+            proctoring_evidence.append({
+                "code": "unreadable_video",
+                "severity": "warning",
+                "frames_observed": 0,
+                "total_frames": 0,
+                "verified_reason": "No video frames could be decoded from the video stream.",
+            })
         else:
-            early_flags.append("Browser camera stream active")
+            early_flags.append(f"Candidate left camera frame / No face detected (0/{total_frames} frames)")
+            proctoring_evidence.append({
+                "code": "no_face_detected",
+                "severity": "critical",
+                "frames_observed": total_frames,
+                "total_frames": total_frames,
+                "verified_reason": f"No face was detected across all {total_frames} analyzed frames.",
+            })
         if phone_detected:
             sig_lbl = phone_signatures[0] if phone_signatures else "device_contour"
             early_flags.append(f"Mobile phone / secondary device detected on screen ({sig_lbl} in {phone_detected_frames}/{max(total_frames, 1)} frames)")
@@ -440,12 +493,12 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
                 "total_frames": total_frames,
                 "verified_reason": f"2+ distinct faces detected in {multi_face_frames}/{max(total_frames, 1)} frames.",
             })
-        early_flagged = (is_recorded_file or is_frame_list) and total_frames > 0 or phone_detected or multi_face_detected
-        early_status = "FLAGGED" if early_flagged else ("REVIEW_RECOMMENDED" if (is_recorded_file or is_frame_list) and total_frames == 0 else "VERIFIED")
+        early_flagged = total_frames > 0 or phone_detected or multi_face_detected
+        early_status = "FLAGGED" if early_flagged else "REVIEW_RECOMMENDED"
         return {
-            "eye_contact_score": 83.5 if not (is_recorded_file or is_frame_list) else 0.0,
-            "head_posture_score": 86.0 if not (is_recorded_file or is_frame_list) else 0.0,
-            "confidence_score": 84.25 if not (is_recorded_file or is_frame_list) else 0.0,
+            "eye_contact_score": 0.0,
+            "head_posture_score": 0.0,
+            "confidence_score": 0.0,
             "face_presence_pct": 0.0,
             "multi_face_detected": multi_face_detected,
             "multi_face_frames": multi_face_frames,
@@ -458,7 +511,7 @@ def analyze_camera(duration=2, video_source=0, show_preview=False):
             "proctoring_evidence": proctoring_evidence,
             "analysis_source": analysis_source,
             "total_frames_analyzed": total_frames,
-            "note": "Visual confidence evaluated (browser camera active)" if not (is_recorded_file or is_frame_list) else "No face detected in uploaded video",
+            "note": "No video frames decoded" if total_frames == 0 else "No face detected in uploaded video",
         }
 
     eye_contact_ratio = round((eye_contact_frames / total_frames) * 100, 1)

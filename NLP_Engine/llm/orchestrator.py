@@ -1,18 +1,19 @@
 # NLP_Engine/llm/orchestrator.py
 import os
+import sys
 import time
-import random
 import yaml
 from pathlib import Path
 from typing import Type, TypeVar, Tuple, Dict, Any, Optional, List, Set
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-# Automatically load environment variables from .env if present
-load_dotenv()
+# Automatically load environment variables from .env if present (skipped under pytest)
+if "pytest" not in sys.modules and "PYTEST_CURRENT_TEST" not in os.environ:
+    load_dotenv()
 
 from NLP_Engine.llm.base_provider import (
-    LLMProvider, LLMException, RateLimited, DailyQuotaExhausted,
+    LLMProvider, RateLimited, DailyQuotaExhausted,
     ProviderDown, InvalidOutput, LLMUnavailable, ModelNotFound
 )
 from NLP_Engine.llm.gemini_provider import GeminiProvider
@@ -68,9 +69,13 @@ class LLMOrchestrator:
 
     def __init__(self, config_path: Optional[str] = None, providers: Optional[List[LLMProvider]] = None):
         self.config = self._load_config(config_path or str(DEFAULT_CONFIG_PATH))
+        cache_cfg = self.config.get("cache", {})
+        backend = str(cache_cfg.get("backend", "auto")).lower()
+        use_redis = True if backend == "redis" else (False if backend == "sqlite" else None)
         self.cache = LLMCache(
-            db_path=self.config.get("cache", {}).get("db_path", "cache/llm_cache.db"),
-            default_ttl_seconds=self.config.get("cache", {}).get("default_ttl_seconds", 604800)
+            db_path=cache_cfg.get("db_path") if backend == "sqlite" else None,
+            default_ttl_seconds=cache_cfg.get("default_ttl_seconds", 604800),
+            use_redis=use_redis,
         )
         self.cache_enabled = self.config.get("cache", {}).get("enabled", True)
         self.max_retries = self.config.get("resilience", {}).get("max_retries", 2)

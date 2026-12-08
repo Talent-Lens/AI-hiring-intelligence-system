@@ -6,9 +6,11 @@ import {
 } from './data/samples';
 import {
   analyzeInterviewResponse,
+  clearAuthTokens,
   fetchAllInterviews,
   fetchCurrentUser,
   fetchPortalInterview,
+  logoutSession,
   saveInterviewDecision,
   scoreResumes,
   submitPortalInterview,
@@ -160,12 +162,12 @@ export const App: React.FC = () => {
           setAuthUser(user);
           void refreshStoredInterviews();
         } else {
-          localStorage.removeItem('hv_auth_token');
+          clearAuthTokens();
           setAuthOpen(true);
         }
       })
       .catch(() => {
-        localStorage.removeItem('hv_auth_token');
+        clearAuthTokens();
         setAuthOpen(true);
       });
   }, [refreshStoredInterviews]);
@@ -684,7 +686,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    localStorage.removeItem('hv_auth_token');
+                    void logoutSession();
                     setAuthUser(null);
                     setAuthOpen(true);
                   }}

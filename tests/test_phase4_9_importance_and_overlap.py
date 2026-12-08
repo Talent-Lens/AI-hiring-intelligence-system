@@ -117,7 +117,7 @@ def test_overlap_flags_for_backend_and_intern_rubrics():
     intern_map = {m["name"]: m for m in merged_intern}
 
     assert intern_map["Programming Fundamentals"]["overlaps_with"] == ["python"]
-    assert intern_map["Version Control (Git)"]["overlaps_with"] == ["git"]
+    assert "Version Control (Git)" not in intern_map
     assert intern_map["Data Structures & Algorithms"]["overlaps_with"] == []
 
 

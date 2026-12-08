@@ -43,12 +43,12 @@ providers:
     temperature: 0.0
 
 resilience:
-  max_retries: 1
+  max_retries: 2
   retry_delay_seconds: 1.0
   exponential_backoff_factor: 2.0
   jitter: true
 
 cache:
   enabled: true
-  db_path: cache/llm_cache.db
+  backend: auto # "auto" uses Redis when REDIS_URL is set, else bounded memory
   default_ttl_seconds: 604800 # 7 days

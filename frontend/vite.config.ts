@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const API_TARGET = 'http://127.0.0.1:8000';
+const API_TARGET = process.env.VITE_API_TARGET || 'http://127.0.0.1:7860';
 
 export default defineConfig({
   plugins: [react()],
@@ -22,6 +22,7 @@ export default defineConfig({
       '/final-score': API_TARGET,
       '/screen-jobs': API_TARGET,
       '/interviews': API_TARGET,
+      '/uploads': API_TARGET,
       '/health': API_TARGET,
       '/api': API_TARGET,
     },

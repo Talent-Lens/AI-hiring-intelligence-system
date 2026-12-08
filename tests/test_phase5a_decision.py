@@ -780,14 +780,30 @@ def test_golden_keys_preserved_in_process_resumes():
         assert "recommendation" in cand["decision"]
 
 
-def test_fastapi_endpoint_layer_off_and_health():
-    """FastAPI TestClient: /health and /resume-scoring/ endpoint demonstration."""
+def test_fastapi_endpoint_layer_off_and_health(tmp_path, monkeypatch):
+    """FastAPI TestClient: /health works publicly, /process requires auth and validates missing files."""
+    from NLP_Engine.jobs.job_service import JobService
+    from NLP_Engine.jobs.job_store import JobStore
+
+    store = JobStore(db_path=tmp_path / "phase5a_test.db")
+    monkeypatch.setattr("Backend.main.job_service", JobService(store=store))
+
     client = TestClient(app)
     res_health = client.get("/health")
     assert res_health.status_code == 200
 
-    response = client.post("/process", data={"job_text": "Python FastAPI backend engineer"})
-    assert response.status_code == 200
+    unauth_resp = client.post("/process", data={"job_text": "Python FastAPI backend engineer"})
+    assert unauth_resp.status_code == 401
+
+    su = client.post(
+        "/auth/signup",
+        json={"name": "P5A", "email": "p5a@hirevision.test", "company": "Test", "password": "password123"},
+    )
+    assert su.status_code == 200
+    headers = {"Authorization": f"Bearer {su.json()['token']}"}
+
+    response = client.post("/process", data={"job_text": "Python FastAPI backend engineer"}, headers=headers)
+    assert response.status_code == 400
     assert "error" in response.json()
 
 
