@@ -65,6 +65,7 @@ VARIABLE_KEYS = {
     "SMTP_HOST",
     "SMTP_PORT",
     "EMAIL_FROM",
+    "EMAIL_PROVIDER",
 }
 
 _LOCAL_HOST_RE = re.compile(r"^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$", re.I)

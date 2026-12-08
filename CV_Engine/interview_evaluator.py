@@ -237,11 +237,15 @@ def generate_interview_questions(
                 f"Generate exactly {num_questions} tailored interview questions for a candidate based on this redacted JD & NLP evaluation:\n"
                 f"{summary_payload}\n"
                 f"Include: (1) gap_probe questions for missing/partial competencies, "
-                f"(2) depth_verification probing a cited resume quote, and (3) role_scenario."
+                f"(2) depth_verification probing a cited resume quote, and (3) role_scenario.\n"
+                f"Each question object MUST include all 5 non-empty string fields: "
+                f"id (e.g. 'q1'), type ('gap_probe' | 'depth_verification' | 'role_scenario'), "
+                f"target_competency, question, and rationale."
             )
             system_prompt = (
                 "You are an expert technical & domain interviewer. Return strictly conforming JSON "
-                "matching InterviewQuestionSet. No emojis, no candidate PII."
+                "matching InterviewQuestionSet with keys: questions -> [{id, type, target_competency, question, rationale}]. "
+                "No emojis, no candidate PII."
             )
             orch = LLMOrchestrator()
             res_obj, _ = orch.execute_structured(

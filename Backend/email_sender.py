@@ -94,15 +94,22 @@ def _send_via_webhook(
         raw_headers = getattr(resp, "headers", None) or {}
         content_type = str(raw_headers.get("content-type", "") or "").lower()
         body_text_resp = (getattr(resp, "text", "") or "").strip()
+        print(f"[EmailWebhook] status={resp.status_code} content_type={content_type!r} body={body_text_resp[:200]!r}")
 
         try:
             data = resp.json()
             if isinstance(data, dict):
-                if data.get("ok") is False or data.get("sent") is False or str(data.get("status", "")).lower() in ("error", "failed"):
+                status_val = str(data.get("status", "")).lower()
+                if (
+                    data.get("ok") is False
+                    or data.get("success") is False
+                    or data.get("sent") is False
+                    or status_val in ("error", "failed", "unauthorized", "forbidden")
+                ):
                     return {
                         "sent": False,
                         "provider": "apps_script_webhook",
-                        "error": str(data.get("error") or data.get("message") or "Webhook rejected email request"),
+                        "error": str(data.get("error") or data.get("message") or data.get("status") or "Webhook rejected email request"),
                     }
                 if data.get("error"):
                     return {
@@ -278,36 +285,49 @@ def send_transactional_email(
         return {"sent": False, "provider": "none", "error": "No valid recipient email provided"}
 
     from_addr = os.getenv("EMAIL_FROM", os.getenv("SMTP_USER", "noreply@hirevision.local")).strip()
-    attempts = []
+    providers_map: Dict[str, Any] = {}
 
     webhook_url = os.getenv("MAIL_WEBHOOK_URL", "").strip()
     if webhook_url:
-        attempts.append(("apps_script_webhook", lambda: _send_via_webhook(webhook_url, to_email, subject, body_text, html_body)))
+        providers_map["webhook"] = lambda: _send_via_webhook(webhook_url, to_email, subject, body_text, html_body)
 
     resend_key = os.getenv("RESEND_API_KEY", "").strip()
     if resend_key:
-        attempts.append(("resend", lambda: _send_via_resend(resend_key, from_addr, to_email, subject, body_text, html_body)))
+        providers_map["resend"] = lambda: _send_via_resend(resend_key, from_addr, to_email, subject, body_text, html_body)
 
     brevo_key = os.getenv("BREVO_API_KEY", "").strip()
     if brevo_key:
-        attempts.append(("brevo", lambda: _send_via_brevo(brevo_key, from_addr, to_email, subject, body_text, html_body)))
+        providers_map["brevo"] = lambda: _send_via_brevo(brevo_key, from_addr, to_email, subject, body_text, html_body)
 
     sendgrid_key = os.getenv("SENDGRID_API_KEY", "").strip()
     if sendgrid_key:
-        attempts.append(("sendgrid", lambda: _send_via_sendgrid(sendgrid_key, from_addr, to_email, subject, body_text, html_body)))
+        providers_map["sendgrid"] = lambda: _send_via_sendgrid(sendgrid_key, from_addr, to_email, subject, body_text, html_body)
 
     smtp_host = os.getenv("SMTP_HOST", "").strip()
     smtp_user = os.getenv("SMTP_USER", "").strip()
     smtp_pass = os.getenv("SMTP_PASS", "").strip()
     smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
     if smtp_host and smtp_user and smtp_pass:
-        attempts.append(("smtp", lambda: _send_via_smtp(smtp_host, smtp_port, smtp_user, smtp_pass, from_addr, to_email, subject, body_text, html_body)))
+        providers_map["smtp"] = lambda: _send_via_smtp(smtp_host, smtp_port, smtp_user, smtp_pass, from_addr, to_email, subject, body_text, html_body)
+
+    raw_order = (os.getenv("EMAIL_PROVIDER") or "auto").strip().lower()
+    if not raw_order or raw_order == "auto":
+        order = ["webhook", "resend", "brevo", "sendgrid", "smtp"]
+    else:
+        aliases = {"apps_script_webhook": "webhook"}
+        order = [aliases.get(p.strip(), p.strip()) for p in raw_order.split(",") if p.strip()]
+
+    attempts = [
+        ("apps_script_webhook" if name == "webhook" else name, providers_map[name])
+        for name in order
+        if name in providers_map
+    ]
 
     if not attempts:
         return {
             "sent": False,
             "provider": "none",
-            "error": "Email delivery not configured (set RESEND_API_KEY / BREVO_API_KEY in Space Secrets for cloud, or SMTP_* locally)",
+            "error": "Email delivery not configured (set EMAIL_PROVIDER / RESEND_API_KEY / BREVO_API_KEY / SMTP_*)",
         }
 
     errors = []

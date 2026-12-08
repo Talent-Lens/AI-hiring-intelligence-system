@@ -302,6 +302,61 @@ def test_webhook_html_failure_surfaces_error_without_smtp(monkeypatch):
     assert "HTML instead of JSON" in (res["error"] or "")
 
 
+def test_email_provider_override_and_webhook_unauthorized_rejection(monkeypatch):
+    from Backend.email_sender import send_transactional_email
+
+    class UnauthJsonResp:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+        text = '{"status": "unauthorized"}'
+
+        def json(self):
+            return {"status": "unauthorized"}
+
+    for var in ("RESEND_API_KEY", "BREVO_API_KEY", "SENDGRID_API_KEY", "SMTP_HOST", "SMTP_USER", "SMTP_PASS"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("MAIL_WEBHOOK_URL", "https://script.google.com/macros/s/fake/exec")
+    monkeypatch.setenv("EMAIL_PROVIDER", "auto")
+    monkeypatch.setattr("Backend.email_sender.httpx.post", lambda *a, **kw: UnauthJsonResp())
+
+    res = send_transactional_email(to_email="cand@example.com", subject="Invite", body_text="Hello")
+    assert res["sent"] is False
+    assert "unauthorized" in (res["error"] or "").lower()
+
+    # EMAIL_PROVIDER=smtp bypasses webhook completely
+    monkeypatch.setenv("EMAIL_PROVIDER", "smtp")
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("SMTP_PORT", "587")
+    monkeypatch.setenv("SMTP_USER", "recruiter@gmail.com")
+    monkeypatch.setenv("SMTP_PASS", "app-pass")
+
+    smtp_sent = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=15):
+            smtp_sent["host"] = host
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self):
+            pass
+
+        def login(self, user, pw):
+            smtp_sent["user"] = user
+
+        def send_message(self, msg):
+            smtp_sent["to"] = msg["To"]
+
+    monkeypatch.setattr("Backend.email_sender.smtplib.SMTP", FakeSMTP)
+    res_smtp = send_transactional_email(to_email="cand@example.com", subject="Invite", body_text="Hello")
+    assert res_smtp == {"sent": True, "provider": "smtp", "error": None}
+    assert smtp_sent["to"] == "cand@example.com"
+
+
 def test_generate_interview_questions_uses_pii_redact(monkeypatch):
     from unittest.mock import MagicMock, patch
     from CV_Engine.interview_evaluator import generate_interview_questions
