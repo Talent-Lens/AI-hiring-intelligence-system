@@ -1,9 +1,46 @@
+import logging
 import os
 import smtplib
+import time
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import Dict, Any, Optional
 import httpx
+
+logger = logging.getLogger("hirevision.email")
+
+_TRANSIENT_HTTP_STATUSES = (429, 500, 502, 503, 504)
+_TRANSIENT_ERROR_MARKERS = (
+    "timed out",
+    "timeout",
+    "temporarily unavailable",
+    "temporary failure",
+    "connection reset",
+    "connection aborted",
+    "429",
+    "502",
+    "503",
+    "504",
+)
+
+
+def mask_email(email: Optional[str]) -> str:
+    """Mask an email address for safe operational logging without exposing full PII."""
+    raw = (email or "").strip()
+    if not raw or "@" not in raw:
+        return "<invalid>"
+    local, domain = raw.split("@", 1)
+    prefix = local[:2] if len(local) > 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
+
+def _is_transient_result(res: Dict[str, Any]) -> bool:
+    if res.get("sent"):
+        return False
+    if res.get("transient") is True:
+        return True
+    err = str(res.get("error") or "").lower()
+    return any(marker in err for marker in _TRANSIENT_ERROR_MARKERS)
 
 
 def build_invite_email_text(
@@ -158,8 +195,15 @@ def _send_via_resend(
             timeout=15,
         )
         if resp.status_code in (200, 201):
-            return {"sent": True, "provider": "resend", "error": None}
-        return {"sent": False, "provider": "resend", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+            return {"sent": True, "provider": "resend", "error": None, "status_code": resp.status_code}
+        return {
+            "sent": False,
+            "provider": "resend",
+            "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
+            "transient": resp.status_code in _TRANSIENT_HTTP_STATUSES,
+        }
+    except (httpx.TimeoutException, httpx.ConnectError) as exc:
+        return {"sent": False, "provider": "resend", "error": str(exc), "transient": True}
     except Exception as exc:
         return {"sent": False, "provider": "resend", "error": str(exc)}
 
@@ -191,8 +235,15 @@ def _send_via_brevo(
             timeout=15,
         )
         if resp.status_code in (200, 201, 202):
-            return {"sent": True, "provider": "brevo", "error": None}
-        return {"sent": False, "provider": "brevo", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+            return {"sent": True, "provider": "brevo", "error": None, "status_code": resp.status_code}
+        return {
+            "sent": False,
+            "provider": "brevo",
+            "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
+            "transient": resp.status_code in _TRANSIENT_HTTP_STATUSES,
+        }
+    except (httpx.TimeoutException, httpx.ConnectError) as exc:
+        return {"sent": False, "provider": "brevo", "error": str(exc), "transient": True}
     except Exception as exc:
         return {"sent": False, "provider": "brevo", "error": str(exc)}
 
@@ -224,8 +275,15 @@ def _send_via_sendgrid(
             timeout=15,
         )
         if resp.status_code in (200, 202):
-            return {"sent": True, "provider": "sendgrid", "error": None}
-        return {"sent": False, "provider": "sendgrid", "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+            return {"sent": True, "provider": "sendgrid", "error": None, "status_code": resp.status_code}
+        return {
+            "sent": False,
+            "provider": "sendgrid",
+            "error": f"HTTP {resp.status_code}: {resp.text[:160]}",
+            "transient": resp.status_code in _TRANSIENT_HTTP_STATUSES,
+        }
+    except (httpx.TimeoutException, httpx.ConnectError) as exc:
+        return {"sent": False, "provider": "sendgrid", "error": str(exc), "transient": True}
     except Exception as exc:
         return {"sent": False, "provider": "sendgrid", "error": str(exc)}
 
@@ -252,16 +310,32 @@ def _send_via_smtp(
         msg.set_content(body_text)
         if html_body:
             msg.add_alternative(html_body, subtype="html")
+        use_tls = os.getenv("SMTP_USE_TLS", "true").strip().lower() not in ("false", "0", "no", "off")
         if smtp_port == 465:
             with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)
         else:
             with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.starttls()
+                if use_tls:
+                    server.starttls()
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)
         return {"sent": True, "provider": "smtp", "error": None}
+    except smtplib.SMTPAuthenticationError as exc:
+        return {
+            "sent": False,
+            "provider": "smtp",
+            "error": f"SMTP authentication failed ({exc.smtp_code}): check SMTP_USER / SMTP_PASS app password",
+            "transient": False,
+        }
+    except (TimeoutError, smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError) as exc:
+        return {
+            "sent": False,
+            "provider": "smtp",
+            "error": f"{exc} (Note: many cloud hosts block SMTP ports; use RESEND_API_KEY or BREVO_API_KEY over HTTPS)",
+            "transient": True,
+        }
     except Exception as exc:
         return {
             "sent": False,
@@ -275,16 +349,25 @@ def send_transactional_email(
     subject: str,
     body_text: str,
     html_body: Optional[str] = None,
+    interview_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Sends a transactional email via HTTPS API (Apps Script Webhook, Resend, Brevo, SendGrid)
     with automatic fallback across remaining configured providers and SMTP/SMTP_SSL.
-    Never returns sent=True on HTML error pages or silently swallows broken provider responses.
+    Retries transient failures with exponential backoff and logs masked outcomes.
     """
+    masked_to = mask_email(to_email)
+    iv_tag = f" interview_id={interview_id}" if interview_id else ""
+
     if not to_email or "@" not in to_email:
+        logger.warning("Email skipped:%s to=%s reason=invalid_recipient", iv_tag, masked_to)
         return {"sent": False, "provider": "none", "error": "No valid recipient email provided"}
 
-    from_addr = os.getenv("EMAIL_FROM", os.getenv("SMTP_USER", "noreply@hirevision.local")).strip()
+    from_addr = (
+        os.getenv("EMAIL_FROM", "").strip()
+        or os.getenv("SMTP_USER", "").strip()
+        or "noreply@hirevision.local"
+    )
     providers_map: Dict[str, Any] = {}
 
     webhook_url = os.getenv("MAIL_WEBHOOK_URL", "").strip()
@@ -306,7 +389,10 @@ def send_transactional_email(
     smtp_host = os.getenv("SMTP_HOST", "").strip()
     smtp_user = os.getenv("SMTP_USER", "").strip()
     smtp_pass = os.getenv("SMTP_PASS", "").strip()
-    smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
+    except ValueError:
+        smtp_port = 587
     if smtp_host and smtp_user and smtp_pass:
         providers_map["smtp"] = lambda: _send_via_smtp(smtp_host, smtp_port, smtp_user, smtp_pass, from_addr, to_email, subject, body_text, html_body)
 
@@ -324,25 +410,65 @@ def send_transactional_email(
     ]
 
     if not attempts:
+        err_msg = "Email delivery not configured (set EMAIL_PROVIDER / RESEND_API_KEY / BREVO_API_KEY / SMTP_*)"
+        logger.warning("Email skipped:%s to=%s provider=none error=%s", iv_tag, masked_to, err_msg)
         return {
             "sent": False,
             "provider": "none",
-            "error": "Email delivery not configured (set EMAIL_PROVIDER / RESEND_API_KEY / BREVO_API_KEY / SMTP_*)",
+            "error": err_msg,
         }
+
+    try:
+        max_retries = max(1, min(5, int(os.getenv("EMAIL_MAX_RETRIES", "3") or 3)))
+    except ValueError:
+        max_retries = 3
 
     errors = []
     last_provider = attempts[-1][0]
     for provider_name, fn in attempts:
-        res = fn()
-        if res.get("sent"):
-            return res
+        res: Dict[str, Any] = {"sent": False, "provider": provider_name, "error": "Unknown error"}
+        for attempt_idx in range(max_retries):
+            res = fn()
+            if res.get("sent"):
+                logger.info(
+                    "Email sent:%s to=%s provider=%s attempt=%d",
+                    iv_tag,
+                    masked_to,
+                    provider_name,
+                    attempt_idx + 1,
+                )
+                return {"sent": True, "provider": res.get("provider", provider_name), "error": None}
+            if attempt_idx + 1 < max_retries and _is_transient_result(res):
+                delay = 0.5 * (2 ** attempt_idx)
+                logger.warning(
+                    "Email transient failure:%s to=%s provider=%s attempt=%d/%d retry_in=%.1fs error=%s",
+                    iv_tag,
+                    masked_to,
+                    provider_name,
+                    attempt_idx + 1,
+                    max_retries,
+                    delay,
+                    res.get("error"),
+                )
+                time.sleep(delay)
+                continue
+            break
+
         last_provider = provider_name
         errors.append(f"{provider_name}: {res.get('error')}")
 
+    combined_err = "; ".join(errors)
+    logger.error(
+        "Email delivery failed:%s to=%s provider=%s error=%s",
+        iv_tag,
+        masked_to,
+        last_provider,
+        combined_err,
+    )
     return {
         "sent": False,
         "provider": last_provider,
-        "error": "; ".join(errors),
+        "error": combined_err,
     }
 
 
@@ -351,6 +477,13 @@ def send_interview_invite_email(
     subject: str,
     body_text: str,
     html_body: Optional[str] = None,
+    interview_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Backwards-compatible wrapper sending interview invitations."""
-    return send_transactional_email(to_email=to_email, subject=subject, body_text=body_text, html_body=html_body)
+    return send_transactional_email(
+        to_email=to_email,
+        subject=subject,
+        body_text=body_text,
+        html_body=html_body,
+        interview_id=interview_id,
+    )

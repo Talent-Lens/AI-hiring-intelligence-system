@@ -222,6 +222,23 @@ def prepare_sync_payload(
             "S3_* object storage keys are not set; uploads will use ephemeral container storage unless R2/B2/Supabase S3 is added."
         )
 
+    has_https_mail = any(
+        secrets.get(k)
+        for k in ("RESEND_API_KEY", "BREVO_API_KEY", "SENDGRID_API_KEY", "MAIL_WEBHOOK_URL")
+    )
+    has_smtp = bool(variables.get("SMTP_HOST") and secrets.get("SMTP_USER") and secrets.get("SMTP_PASS"))
+    if not has_https_mail:
+        if has_smtp:
+            warnings.append(
+                "Only SMTP_* email settings are configured; Hugging Face Spaces blocks outbound SMTP ports (587/465). "
+                "Add RESEND_API_KEY, BREVO_API_KEY, SENDGRID_API_KEY, or MAIL_WEBHOOK_URL so invite emails deliver in production."
+            )
+        else:
+            warnings.append(
+                "No email provider is configured (RESEND_API_KEY / BREVO_API_KEY / SENDGRID_API_KEY / MAIL_WEBHOOK_URL); "
+                "interview invite emails will not be sent."
+            )
+
     return secrets, variables, warnings
 
 

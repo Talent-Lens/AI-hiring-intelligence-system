@@ -1131,10 +1131,23 @@ async def create_interview_invite_endpoint(
             subject=f"Interview Invitation: {role_title}",
             body_text=email_body,
             html_body=email_html,
+            interview_id=token[:8],
         )
     )
+    delivery_status = (
+        "sent"
+        if email_status.get("sent")
+        else ("skipped" if email_status.get("provider") == "none" else "failed")
+    )
+    await job_service.store.run_async(
+        job_service.store.update_interview_email_status,
+        token=token,
+        email_status=delivery_status,
+        email_provider=email_status.get("provider"),
+        email_error=email_status.get("error"),
+    )
     print(
-        f"[Invite] token={token[:8]} sent={email_status.get('sent')} "
+        f"[Invite] token={token[:8]} email_status={delivery_status} "
         f"provider={email_status.get('provider')} error={email_status.get('error')}"
     )
 
@@ -1145,6 +1158,7 @@ async def create_interview_invite_endpoint(
         "deadline_iso": deadline_iso,
         "questions": questions,
         "email_sent": email_status.get("sent", False),
+        "email_status": delivery_status,
         "email_provider": email_status.get("provider", "none"),
         "email_error": email_status.get("error"),
         "email_preview": email_body,

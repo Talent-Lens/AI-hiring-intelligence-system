@@ -206,6 +206,10 @@ class JobStore:
             "recording_keys": _maybe_loads(row.recording_keys_json) or [],
             "created_at": row.created_at,
             "completed_at": row.completed_at,
+            "email_status": getattr(row, "email_status", None),
+            "email_provider": getattr(row, "email_provider", None),
+            "email_error": getattr(row, "email_error", None),
+            "email_sent_at": getattr(row, "email_sent_at", None),
         }
 
     # -------------------------------------------------------------------------
@@ -595,6 +599,46 @@ class JobStore:
             stmt = select(InterviewModel).order_by(InterviewModel.created_at.desc()).limit(int(limit))
             if owner_user_id:
                 stmt = stmt.where(InterviewModel.owner_user_id == owner_user_id)
+            rows = session.scalars(stmt).all()
+            return [self._hydrate_interview(r) for r in rows]
+
+    def update_interview_email_status(
+        self,
+        token: str,
+        email_status: str,
+        email_provider: Optional[str] = None,
+        email_error: Optional[str] = None,
+    ) -> None:
+        vals: Dict[str, Any] = {
+            "email_status": email_status,
+            "email_provider": email_provider,
+            "email_error": email_error,
+        }
+        if email_status == "sent":
+            vals["email_sent_at"] = datetime.now().isoformat()
+        with self.SessionLocal() as session:
+            session.execute(
+                update(InterviewModel).where(InterviewModel.token == token).values(**vals)
+            )
+            session.commit()
+
+    def list_unsent_interviews(
+        self,
+        since_iso: Optional[str] = None,
+        limit: int = 200,
+    ) -> List[dict]:
+        with self.SessionLocal() as session:
+            stmt = (
+                select(InterviewModel)
+                .where(
+                    InterviewModel.status == "invited",
+                    (InterviewModel.email_status.is_(None)) | (InterviewModel.email_status != "sent"),
+                )
+                .order_by(InterviewModel.created_at.asc())
+                .limit(int(limit))
+            )
+            if since_iso:
+                stmt = stmt.where(InterviewModel.created_at >= since_iso)
             rows = session.scalars(stmt).all()
             return [self._hydrate_interview(r) for r in rows]
 

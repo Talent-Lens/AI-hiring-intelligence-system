@@ -119,6 +119,10 @@ class InterviewModel(Base):
     recording_keys_json = Column(JSONB_VARIANT, nullable=True)
     created_at = Column(String(64), nullable=False)
     completed_at = Column(String(64), nullable=True)
+    email_status = Column(String(32), nullable=True, index=True)
+    email_provider = Column(String(64), nullable=True)
+    email_error = Column(Text, nullable=True)
+    email_sent_at = Column(String(64), nullable=True)
 
 
 class RevokedTokenModel(Base):

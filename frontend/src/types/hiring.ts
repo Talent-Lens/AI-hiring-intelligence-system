@@ -171,6 +171,7 @@ export interface InviteResult {
   invite_url: string;
   deadline_iso: string;
   email_sent?: boolean;
+  email_status?: string;
   email_provider?: string;
   email_error?: string;
   email_preview?: string;

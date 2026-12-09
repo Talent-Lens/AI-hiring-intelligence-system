@@ -1009,7 +1009,14 @@ export const InviteModal: React.FC<InviteModalProps> = ({
               </div>
             ) : (
               <div className="warn-box">
-                Invitation link created, but automated email delivery was skipped or blocked. Copy the link below to share manually. (In Hugging Face Spaces, set <code>RESEND_API_KEY</code> or <code>BREVO_API_KEY</code> + <code>EMAIL_FROM</code> in Space Secrets—outbound SMTP ports are often blocked on free cloud hosts.)
+                <div>
+                  Invitation link created, but automated email delivery failed or was skipped. Copy the link below to share manually.
+                </div>
+                {results.find((r) => r.invite.email_error)?.invite.email_error && (
+                  <div style={{ marginTop: 6, fontSize: 12, opacity: 0.9 }}>
+                    Reason: <code>{results.find((r) => r.invite.email_error)?.invite.email_error}</code>
+                  </div>
+                )}
               </div>
             )}
             <span className="dim">
